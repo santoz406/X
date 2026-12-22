@@ -252,3 +252,77 @@ export function saveUserJsonPreset(preset: XPreset): string {
   nodeFs.writeFileSync(outPath, JSON.stringify({ ...preset, source: "user" }, null, 2), "utf8");
   return outPath;
 }
+
+export interface LibraryAsset {
+  name: string;
+  kind: "prfpset" | "mogrt" | "lut" | "sfx" | "cta_overlay" | "json_pack";
+  path: string;
+  source: string;
+}
+
+export function scanAssetLibraries(query = "", kindFilter = "all"): {
+  total: number;
+  counts: Record<string, number>;
+  items: LibraryAsset[];
+} {
+  if (!nodeFs || !nodePath || !nodeOs) return { total: 0, counts: {}, items: [] };
+  const home = nodeOs.homedir();
+  const localAppData = process.env?.LOCALAPPDATA || nodePath.join(home, "AppData", "Local");
+  const appData = process.env?.APPDATA || nodePath.join(home, "AppData", "Roaming");
+
+  const roots: Array<{ dir: string; source: string; depth: number }> = [
+    { dir: "C:\\Projects\\X\\assets", source: "x-mit-assets", depth: 3 },
+    { dir: nodePath.join(localAppData, "X", "library"), source: "x-local-library", depth: 4 },
+    { dir: nodePath.join(home, "Documents", "Adobe", "Premiere Pro"), source: "premiere-docs", depth: 4 },
+    { dir: nodePath.join(appData, "Adobe", "Common", "Motion Graphics Templates"), source: "adobe-mogrts", depth: 3 },
+    { dir: nodePath.join(home, "Downloads", "Finzar Presets"), source: "finzar-local", depth: 3 },
+    { dir: nodePath.join(home, "Music", "freq sfx"), source: "local-sfx", depth: 3 },
+  ];
+
+  const seen = new Set<string>();
+  const all: LibraryAsset[] = [];
+  const q = query.trim().toLowerCase();
+
+  const walk = (dir: string, source: string, depth: number) => {
+    if (depth < 0 || !nodeFs.existsSync(dir)) return;
+    try {
+      const entries: string[] = nodeFs.readdirSync(dir);
+      for (const name of entries) {
+        if (name.startsWith("._") || name === "__MACOSX") continue;
+        const full = nodePath.join(dir, name);
+        const st = nodeFs.statSync(full);
+        if (st.isDirectory()) {
+          walk(full, source, depth - 1);
+          continue;
+        }
+        const key = full.toLowerCase();
+        if (seen.has(key)) continue;
+        let kind: LibraryAsset["kind"] | null = null;
+        if (/\.prfpset$/i.test(name)) kind = "prfpset";
+        else if (/\.mogrt$/i.test(name)) kind = "mogrt";
+        else if (/\.(cube|look)$/i.test(name)) kind = "lut";
+        else if (/\.(wav|mp3)$/i.test(name)) kind = "sfx";
+        else if (/\.mp4$/i.test(name) && source === "x-local-library") kind = "cta_overlay";
+        else if (/\.json$/i.test(name) && source === "x-mit-assets") kind = "json_pack";
+        if (!kind) continue;
+        seen.add(key);
+        all.push({ name, kind, path: full, source });
+      }
+    } catch {
+      // ignore unreadable dirs
+    }
+  };
+
+  for (const r of roots) walk(r.dir, r.source, r.depth);
+
+  const counts: Record<string, number> = {};
+  for (const it of all) counts[it.kind] = (counts[it.kind] || 0) + 1;
+
+  const filtered = all.filter((it) => {
+    if (kindFilter !== "all" && it.kind !== kindFilter) return false;
+    if (q && !it.name.toLowerCase().includes(q) && !it.source.toLowerCase().includes(q)) return false;
+    return true;
+  });
+
+  return { total: all.length, counts, items: filtered.slice(0, 120) };
+}

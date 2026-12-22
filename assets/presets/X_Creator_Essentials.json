@@ -1,0 +1,223 @@
+{
+  "name": "X Creator Essentials",
+  "version": "2.3.0",
+  "license": "MIT",
+  "description": "Original MIT open-source creator preset pack inspired by fast-paced YouTube workflows (motion, subtle shake, color, and voice clarity).",
+  "presets": [
+    {
+      "id": "x-soft-push-in",
+      "name": "Soft Slow Push-In",
+      "category": "motion",
+      "description": "Smooth 1.2s eased push-in to 118% with gentle drift",
+      "effects": [
+        {
+          "name": "Motion",
+          "matchName": "ae.adbe motion",
+          "params": [
+            {
+              "name": "Scale",
+              "keyframes": [
+                { "t": 0, "value": 100, "interp": "ease" },
+                { "t": 1.2, "value": 118, "interp": "ease" },
+                { "t": 4.0, "value": 120, "interp": "ease" },
+                { "t": 5.1, "value": 100, "interp": "ease" }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "x-pop-in-scale",
+      "name": "Pop-In Scale",
+      "category": "motion",
+      "description": "Crisp overshoot scale entrance for overlays, captions, and callouts",
+      "effects": [
+        {
+          "name": "Motion",
+          "matchName": "ae.adbe motion",
+          "params": [
+            {
+              "name": "Scale",
+              "keyframes": [
+                { "t": 0, "value": 80, "interp": "ease" },
+                { "t": 0.14, "value": 106, "interp": "ease" },
+                { "t": 0.24, "value": 100, "interp": "ease" }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "x-slide-in-left",
+      "name": "Slide-In Left",
+      "category": "motion",
+      "description": "Eased horizontal entrance from the left edge",
+      "effects": [
+        {
+          "name": "Motion",
+          "matchName": "ae.adbe motion",
+          "params": [
+            {
+              "name": "Position",
+              "keyframes": [
+                { "t": 0, "value": [640, 540], "interp": "ease" },
+                { "t": 0.35, "value": [960, 540], "interp": "ease" }
+              ]
+            },
+            {
+              "name": "Opacity",
+              "keyframes": [
+                { "t": 0, "value": 0, "interp": "ease" },
+                { "t": 0.2, "value": 100, "interp": "ease" }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "x-slide-in-right",
+      "name": "Slide-In Right",
+      "category": "motion",
+      "description": "Eased horizontal entrance from the right edge",
+      "effects": [
+        {
+          "name": "Motion",
+          "matchName": "ae.adbe motion",
+          "params": [
+            {
+              "name": "Position",
+              "keyframes": [
+                { "t": 0, "value": [1280, 540], "interp": "ease" },
+                { "t": 0.35, "value": [960, 540], "interp": "ease" }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "x-subtle-impact-shake",
+      "name": "Subtle Impact Shake",
+      "category": "motion",
+      "description": "Short micro-punch shake on beat drops or big reveals",
+      "effects": [
+        {
+          "name": "Transform",
+          "matchName": "ae.adbe geometry2",
+          "params": [
+            {
+              "name": "Scale",
+              "keyframes": [
+                { "t": 0, "value": 104, "interp": "ease" },
+                { "t": 0.08, "value": 108, "interp": "ease" },
+                { "t": 0.25, "value": 100, "interp": "ease" }
+              ]
+            },
+            {
+              "name": "Shutter Angle",
+              "value": 180
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "x-whip-blur-hit",
+      "name": "Whip-Blur Hit",
+      "category": "motion",
+      "description": "Fast directional blur flash for energetic transitions",
+      "effects": [
+        {
+          "name": "Directional Blur",
+          "matchName": "ae.adbe motion blur",
+          "params": [
+            { "name": "Direction", "value": 90 },
+            {
+              "name": "Blur Length",
+              "keyframes": [
+                { "t": 0, "value": 42, "interp": "ease" },
+                { "t": 0.18, "value": 0, "interp": "ease" }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "x-clean-gaming-color",
+      "name": "Clean Gaming Color",
+      "category": "color",
+      "description": "Punchy clarity and saturation boost for Fortnite/FPS gameplay",
+      "effects": [
+        {
+          "name": "Lumetri Color",
+          "matchName": "lumetri",
+          "params": [
+            { "name": "Contrast", "value": 16 },
+            { "name": "Highlights", "value": 4 },
+            { "name": "Shadows", "value": 6 },
+            { "name": "Whites", "value": 5 },
+            { "name": "Blacks", "value": -6 },
+            { "name": "Saturation", "value": 115 },
+            { "name": "Vibrance", "value": 24 },
+            { "name": "Sharpen", "value": 14 }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "x-dark-ui-vibrant",
+      "name": "Dark UI Vibrant",
+      "category": "color",
+      "description": "Restrained clean contrast and color lift for dark-mode web/app tutorials",
+      "effects": [
+        {
+          "name": "Lumetri Color",
+          "matchName": "lumetri",
+          "params": [
+            { "name": "Contrast", "value": 10 },
+            { "name": "Highlights", "value": 3 },
+            { "name": "Shadows", "value": 5 },
+            { "name": "Whites", "value": 4 },
+            { "name": "Blacks", "value": -5 },
+            { "name": "Saturation", "value": 109 },
+            { "name": "Vibrance", "value": 16 }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "x-voice-clarity",
+      "name": "Voice Clarity",
+      "category": "audio",
+      "description": "Clean EQ presence for commentary & tutorials",
+      "effects": [
+        {
+          "name": "Parametric Equalizer",
+          "isAudio": true,
+          "params": []
+        }
+      ]
+    },
+    {
+      "id": "x-vignette-focus",
+      "name": "Vignette Focus",
+      "category": "color",
+      "description": "Subtle edge darkening to pull eyes onto center UI or face",
+      "effects": [
+        {
+          "name": "Lumetri Color",
+          "matchName": "lumetri",
+          "params": [
+            { "name": "Amount", "value": -1.4 },
+            { "name": "Midpoint", "value": 52 },
+            { "name": "Feather", "value": 65 }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -112,6 +112,125 @@ def make_voiceover(text: str, out_path: Path, rate: int = 0) -> dict:
     return {"ok": True, "type": "voiceover", "path": str(out_path), "sizeBytes": out_path.stat().st_size}
 
 
+def make_step_pill(
+    index: str,
+    title: str,
+    out_path: Path,
+    duration: float = 3.8,
+    accent_hex: str = "#E11D48",
+    fps: int = 60,
+    width: int = 1920,
+    height: int = 1080,
+) -> dict:
+    """Render a sleek 60fps transparent RGBA top-right step pill (.mov qtrle/argb) with smooth slide+fade."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    def hex_rgba(h: str, a: int = 255) -> tuple[int, int, int, int]:
+        h = h.lstrip("#")
+        return (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16), a)
+
+    font_candidates = [
+        r"C:\Windows\Fonts\segoeuib.ttf",
+        r"C:\Windows\Fonts\arialbd.ttf",
+        r"C:\Windows\Fonts\calibrib.ttf",
+    ]
+    font_path = next((p for p in font_candidates if Path(p).exists()), None)
+    idx_font = ImageFont.truetype(font_path, 26) if font_path else ImageFont.load_default()
+    lbl_font = ImageFont.truetype(font_path, 25) if font_path else ImageFont.load_default()
+
+    idx_txt = index.strip().upper()[:4]
+    lbl_txt = title.strip().upper()[:38]
+
+    # Measure text width using dummy draw
+    tmp_img = Image.new("RGBA", (10, 10), (0, 0, 0, 0))
+    td = ImageDraw.Draw(tmp_img)
+    ib = td.textbbox((0, 0), idx_txt, font=idx_font)
+    lb = td.textbbox((0, 0), lbl_txt, font=lbl_font)
+    idx_w = max(44, (ib[2] - ib[0]) + 24)
+    lbl_w = (lb[2] - lb[0])
+
+    pill_h = 62
+    pill_w = min(680, idx_w + 22 + lbl_w + 28)
+    pill_img = Image.new("RGBA", (pill_w, pill_h), (0, 0, 0, 0))
+    pd = ImageDraw.Draw(pill_img)
+
+    # Obsidian frosted pill + hairline border
+    pd.rounded_rectangle(
+        [0, 0, pill_w - 1, pill_h - 1],
+        radius=16,
+        fill=(11, 13, 18, 224),
+        outline=(255, 255, 255, 42),
+        width=2,
+    )
+    # Accent index badge
+    pd.rounded_rectangle(
+        [8, 8, 8 + idx_w, pill_h - 9],
+        radius=11,
+        fill=hex_rgba(accent_hex, 255),
+    )
+    ih = ib[3] - ib[1]
+    iw = ib[2] - ib[0]
+    pd.text((8 + (idx_w - iw) / 2 - ib[0], (pill_h - ih) / 2 - ib[1]), idx_txt, font=idx_font, fill=(255, 255, 255, 255))
+
+    lh = lb[3] - lb[1]
+    pd.text((8 + idx_w + 18 - lb[0], (pill_h - lh) / 2 - lb[1]), lbl_txt, font=lbl_font, fill=(248, 250, 252, 255))
+
+    # Render PNG and animate cleanly via FFmpeg RGBA qtrle (guarantees ALPHA_MAX=255)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    png_path = out_path.with_suffix(".tmp_pill.png")
+    pill_img.save(str(png_path), "PNG")
+
+    dur = max(1.2, float(duration))
+    tx_final = width - pill_w - 48
+    ty_final = 42
+    fade_in = 0.28
+    fade_out = 0.32
+    fade_out_st = max(0.35, dur - fade_out)
+
+    # Ease-out cubic slide from right + alpha fade in/out
+    x_expr = f"if(lt(t,{fade_in}),{tx_final}+72*pow(1-t/{fade_in},3),{tx_final})"
+    vf = (
+        f"[1:v]format=rgba,fade=t=in:st=0:d={fade_in}:alpha=1,"
+        f"fade=t=out:st={fade_out_st:.3f}:d={fade_out}:alpha=1[p];"
+        f"[0:v][p]overlay=x='{x_expr}':y={ty_final}:format=auto,format=argb"
+    )
+    cmd = [
+        "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+        "-f", "lavfi", "-i", f"color=c=black@0.0:s={width}x{height}:r={fps}:d={dur:.3f},format=rgba",
+        "-loop", "1", "-t", f"{dur:.3f}", "-i", str(png_path),
+        "-filter_complex", vf,
+        "-c:v", "qtrle", "-pix_fmt", "argb",
+        str(out_path),
+    ]
+    res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=False)
+    try:
+        png_path.unlink(missing_ok=True)
+    except OSError:
+        pass
+    if res.returncode != 0 or not out_path.exists():
+        raise RuntimeError(res.stderr.strip() or "FFmpeg step-pill render failed")
+
+    # Quick alpha check at midpoint
+    mid_t = dur * 0.5
+    raw = subprocess.run(
+        ["ffmpeg", "-v", "quiet", "-ss", f"{mid_t:.2f}", "-i", str(out_path), "-vframes", "1", "-f", "rawvideo", "-pix_fmt", "rgba", "-"],
+        stdout=subprocess.PIPE, check=False,
+    ).stdout
+    alpha_max = 0
+    if len(raw) == width * height * 4:
+        arr = np.frombuffer(raw, dtype=np.uint8).reshape(height, width, 4)
+        alpha_max = int(arr[:, :, 3].max())
+
+    return {
+        "ok": True,
+        "type": "step-pill",
+        "path": str(out_path),
+        "duration": dur,
+        "alphaMax": alpha_max,
+        "sizeBytes": out_path.stat().st_size,
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Generate local Safe Zones, Lower Thirds, Bleeps, and VoiceOvers.")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -136,6 +255,13 @@ def main() -> int:
     p_vo.add_argument("--rate", type=int, default=0)
     p_vo.add_argument("--out", required=True)
 
+    p_sp = sub.add_parser("step-pill")
+    p_sp.add_argument("--index", required=True)
+    p_sp.add_argument("--title", required=True)
+    p_sp.add_argument("--duration", type=float, default=3.8)
+    p_sp.add_argument("--accent", default="#E11D48")
+    p_sp.add_argument("--out", required=True)
+
     args = parser.parse_args()
     try:
         if args.cmd == "safe-zone":
@@ -144,6 +270,8 @@ def main() -> int:
             res = make_lower_third(args.title, args.subtitle, Path(args.out).expanduser().resolve(), args.width, args.height)
         elif args.cmd == "bleep":
             res = make_bleep(args.duration, Path(args.out).expanduser().resolve())
+        elif args.cmd == "step-pill":
+            res = make_step_pill(args.index, args.title, Path(args.out).expanduser().resolve(), args.duration, args.accent)
         else:
             res = make_voiceover(args.text, Path(args.out).expanduser().resolve(), args.rate)
         print(json.dumps(res))

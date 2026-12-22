@@ -10,7 +10,7 @@ import {
   nodePath,
   runProcess,
 } from "./cep";
-import { BUILTIN_PRESETS, discoverUserPrfpsets, loadUserJsonPresets, saveUserJsonPreset } from "./prfpset";
+import { BUILTIN_PRESETS, discoverUserPrfpsets, loadUserJsonPresets, saveUserJsonPreset, scanAssetLibraries } from "./prfpset";
 
 let activeServer: any = null;
 
@@ -410,6 +410,54 @@ export function startBridgeServer(port: number, onStatus?: (ok: boolean, msg: st
               ? { filePath: parsed.path, trackType: "audio", trackIndex: 1, findFreeTrack: true }
               : { filePath: parsed.path }
           );
+          sendJson(res, 200, { ...parsed, placed });
+          return;
+        }
+        sendJson(res, 200, parsed);
+        return;
+      }
+
+      if (urlPath === "/action/library-scan" && req.method === "POST") {
+        const body = await readJsonBody(req);
+        const resScan = scanAssetLibraries(String(body.query || ""), String(body.kind || "all"));
+        sendJson(res, 200, { ok: true, ...resScan });
+        return;
+      }
+
+      if (urlPath === "/action/render-step-pill" && req.method === "POST") {
+        const body = await readJsonBody(req);
+        const cfg = loadConfig();
+        const pyScript = nodePath.join(getEngineDir(), "render_graphics.py");
+        const outPath =
+          body.outPath || nodePath.join(getTmpDir(), `x_step_pill_${Date.now()}.mov`);
+        const args = [
+          pyScript,
+          "step-pill",
+          "--index",
+          String(body.index || "01"),
+          "--title",
+          String(body.title || "STEP"),
+          "--duration",
+          String(body.duration || 3.8),
+          "--accent",
+          String(body.accent || "#E11D48"),
+          "--out",
+          outPath,
+        ];
+        const run = await runProcess(cfg.pythonPath || "python", args, 120000);
+        if (run.code !== 0) {
+          sendJson(res, 500, { ok: false, error: run.stderr || run.stdout });
+          return;
+        }
+        const parsed = JSON.parse(run.stdout.trim().split("\n").pop() || "{}");
+        if (body.place && parsed.ok && parsed.path) {
+          const placed = await evalHost("placeMediaAtTime", {
+            filePath: parsed.path,
+            trackType: "video",
+            trackIndex: typeof body.trackIndex === "number" ? body.trackIndex : 3,
+            timeSec: body.timeSec,
+            findFreeTrack: false,
+          });
           sendJson(res, 200, { ...parsed, placed });
           return;
         }

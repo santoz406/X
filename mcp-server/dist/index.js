@@ -322,5 +322,27 @@ server.tool("x_create_viral_clip", "Duplicate the active sequence into X-Virals 
     endSec: z.number(),
     title: z.string().default("Viral Clip"),
 }, async (args) => jsonText(await jsx("createSubSequenceFromRange", args)));
+// 35. x_library_scan
+server.tool("x_library_scan", "Scan local X MIT assets, Finzar packs, Adobe MOGRTs, LUTs (.cube/.look), and SFX libraries without uploading or mutating files.", {
+    query: z.string().default(""),
+    kind: z.enum(["all", "prfpset", "mogrt", "lut", "sfx", "cta_overlay", "json_pack"]).default("all"),
+}, async (args) => jsonText(await callBridge("/action/library-scan", "POST", args)));
+// 36. x_apply_mogrt
+server.tool("x_apply_mogrt", "Import a local .mogrt Motion Graphics Template onto the timeline with optional text overrides.", {
+    filePath: z.string(),
+    timeSec: z.number().optional(),
+    videoTrackIndex: z.number().default(3),
+    audioTrackIndex: z.number().default(2),
+    textOverrides: z.record(z.string()).optional(),
+}, async (args) => jsonText(await jsx("importMogrt", args)));
+// 37. x_apply_transition
+server.tool("x_apply_transition", "Apply a native Premiere Pro transition (Cross Dissolve, Dip to Black, Constant Power) via QE DOM at a clip edge.", {
+    trackType: z.enum(["video", "audio"]).default("video"),
+    trackIndex: z.number().default(0),
+    timeSec: z.number(),
+    edge: z.enum(["in", "out"]).default("in"),
+    transitionName: z.string().optional(),
+    durationSec: z.number().default(0.5),
+}, async (args) => jsonText(await jsx("applyTransition", args)));
 const transport = new StdioServerTransport();
 await server.connect(transport);

@@ -1165,81 +1165,110 @@ var XHost = {
             }
             var tr = seq.videoTracks[trackIndex];
             var placed = 0;
+            var easeFn = function (u) {
+                if (u <= 0) return 0;
+                if (u >= 1) return 1;
+                return u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+            };
+            var clamp = function (v, lo, hi) {
+                return v < lo ? lo : (v > hi ? hi : v);
+            };
+            var interp = spec.style === "jump" ? 4 : 5; // 5 = Bezier, 4 = Hold
+
             for (var m = 0; m < moments.length; m++) {
                 var mm = moments[m];
-                var mTime = Number(mm.time) || 0;
+                var mStart = Number(mm.time) || 0;
                 var holdDur = Number(mm.duration) || 3.5;
-                var easeSec = Number(mm.easeSec) || 0.45;
-                var targetScale = Number(mm.zoomAmount) || 120;
-                var tx = (typeof mm.x === "number") ? mm.x / 100 : 0.5;
-                var ty = (typeof mm.y === "number") ? mm.y / 100 : 0.5;
+                var easeIn = Number(mm.easeIn || mm.easeSec) || 1.1;
+                var easeOut = Number(mm.easeOut || mm.easeSec) || 1.0;
+                var mEnd = mStart + holdDur;
+                var peakScale = Number(mm.zoomAmount) || 120;
+                var creepScale = Number(mm.creepScale) || peakScale;
+                var fx = (typeof mm.focusX === "number") ? mm.focusX : ((typeof mm.x === "number") ? (mm.x / 100) * 1920 : 960);
+                var fy = (typeof mm.focusY === "number") ? mm.focusY : ((typeof mm.y === "number") ? (mm.y / 100) * 1080 : 540);
+                var tx = (typeof mm.targetX === "number") ? mm.targetX : 1020;
+                var ty = (typeof mm.targetY === "number") ? mm.targetY : 540;
 
-                // Find clip on trackIndex containing mTime
-                var cl = null;
-                for (var ci = 0; ci < tr.clips.numItems; ci++) {
-                    var cand = tr.clips[ci];
-                    if (mTime >= xTicksToSec(cand.start) && mTime < xTicksToSec(cand.end)) {
-                        cl = cand;
-                        break;
+                var evalAt = function (absT, baseScale, basePos) {
+                    var sPct = baseScale;
+                    if (absT >= mStart && absT <= mEnd) {
+                        if (absT < mStart + easeIn) {
+                            var u1 = easeFn((absT - mStart) / easeIn);
+                            sPct = baseScale + (peakScale - baseScale) * u1;
+                        } else if (absT > mEnd - easeOut) {
+                            var u2 = easeFn((mEnd - absT) / easeOut);
+                            sPct = baseScale + (creepScale - baseScale) * u2;
+                        } else {
+                            var midSpan = Math.max(0.01, (mEnd - easeOut) - (mStart + easeIn));
+                            var uMid = clamp((absT - (mStart + easeIn)) / midSpan, 0, 1);
+                            sPct = peakScale + (creepScale - peakScale) * uMid;
+                        }
                     }
-                }
-                if (!cl) continue;
-                var motion = xFindComponent(cl, "motion", "ae.adbe motion");
-                if (!motion) continue;
-                var scaleProp = xFindProperty(motion, ["Scale", "Escala"]);
-                var posProp = xFindProperty(motion, ["Position", "Posição", "Posicao"]);
-                if (!scaleProp) continue;
+                    var s = sPct / 100;
+                    var isSideBySideLeft = (Math.abs(basePos[0] - 1.0) < 0.08);
+                    var pxNorm = basePos[0];
+                    var pyNorm = basePos[1];
+                    if (isSideBySideLeft) {
+                        var pxPx = clamp(tx + (1920 - fx) * s, 1920, 1920 * s);
+                        var pyPx = clamp(ty - (fy - 540) * s, 1080 - 540 * s, 540 * s);
+                        pxNorm = pxPx / 1920;
+                        pyNorm = pyPx / 1080;
+                    } else if (Math.abs(fx - 960) > 10 || Math.abs(fy - 540) > 10) {
+                        var p2x = clamp(960 - (fx - 960) * (s - 1), 1920 - 960 * s, 960 * s);
+                        var p2y = clamp(540 - (fy - 540) * (s - 1), 1080 - 540 * s, 540 * s);
+                        pxNorm = p2x / 1920;
+                        pyNorm = p2y / 1080;
+                    }
+                    return { scale: sPct, pos: [pxNorm, pyNorm] };
+                };
 
-                var clipStart = xTicksToSec(cl.start);
-                var clipIn = xTicksToSec(cl.inPoint);
-                var clipDur = xTicksToSec(cl.end) - clipStart;
-                var baseScale = 100;
-                try {
-                    var bv = scaleProp.getValue();
-                    if (typeof bv === "number" && bv > 10) baseScale = bv;
-                } catch (eb) {}
+                var clipHits = 0;
+                for (var ci = 0; ci < tr.clips.numItems; ci++) {
+                    var cl = tr.clips[ci];
+                    var clipStart = xTicksToSec(cl.start);
+                    var clipEnd = xTicksToSec(cl.end);
+                    if (clipEnd <= mStart || clipStart >= mEnd) continue;
 
-                var relT = Math.max(0, mTime - clipStart);
-                var t0 = clipIn + Math.max(0, relT);
-                var t1 = clipIn + Math.min(clipDur, relT + easeSec);
-                var t2 = clipIn + Math.min(clipDur, relT + holdDur);
-                var t3 = clipIn + Math.min(clipDur, relT + holdDur + easeSec);
+                    var motion = xFindComponent(cl, "motion", "ae.adbe motion");
+                    if (!motion) continue;
+                    var scaleProp = xFindProperty(motion, ["Scale", "Escala"]);
+                    var posProp = xFindProperty(motion, ["Position", "Posição", "Posicao"]);
+                    if (!scaleProp) continue;
 
-                var zScale = baseScale * (targetScale / 100);
-                var interp = spec.style === "jump" ? 4 : 5; // 5 = Bezier, 4 = Hold
-                xSetPropKey(scaleProp, t0, baseScale, interp);
-                xSetPropKey(scaleProp, t1, zScale, interp);
-                xSetPropKey(scaleProp, t2, zScale, interp);
-                xSetPropKey(scaleProp, t3, baseScale, interp);
-
-                if (posProp) {
+                    var clipIn = xTicksToSec(cl.inPoint);
+                    var baseScale = 100;
                     var basePos = [0.5, 0.5];
                     try {
-                        var bp = posProp.getValue();
-                        if (bp && bp.length >= 2) basePos = [Number(bp[0]), Number(bp[1])];
+                        var bv = scaleProp.getValue();
+                        if (typeof bv === "number" && bv > 10) baseScale = bv;
+                    } catch (eb) {}
+                    try {
+                        if (posProp) {
+                            var bp = posProp.getValue();
+                            if (bp && bp.length >= 2) basePos = [Number(bp[0]), Number(bp[1])];
+                        }
                     } catch (ebp) {}
-                    var scaleRatio = (zScale / 100) / (baseScale / 100);
-                    var isSideBySideLeft = (Math.abs(basePos[0] - 1.0) < 0.05);
-                    if (isSideBySideLeft) {
-                        var cx = 0.5 * (1 + scaleRatio);
-                        var cy = basePos[1];
-                        xSetPropKey(posProp, t0, basePos, interp);
-                        xSetPropKey(posProp, t1, [cx, cy], interp);
-                        xSetPropKey(posProp, t2, [cx, cy], interp);
-                        xSetPropKey(posProp, t3, basePos, interp);
-                    } else if (Math.abs(tx - 0.5) > 0.02 || Math.abs(ty - 0.5) > 0.02) {
-                        var shiftScale = (targetScale - 100) / 100;
-                        var px = basePos[0] - (tx - 0.5) * shiftScale * 0.65;
-                        var py = basePos[1] - (ty - 0.5) * shiftScale * 0.65;
-                        px = Math.max(0.1, Math.min(0.9, px));
-                        py = Math.max(0.1, Math.min(0.9, py));
-                        xSetPropKey(posProp, t0, basePos, interp);
-                        xSetPropKey(posProp, t1, [px, py], interp);
-                        xSetPropKey(posProp, t2, [px, py], interp);
-                        xSetPropKey(posProp, t3, basePos, interp);
+
+                    var segStart = Math.max(clipStart, mStart);
+                    var segEnd = Math.min(clipEnd, mEnd);
+                    var pts = [segStart, segEnd];
+                    var keyMarks = [mStart + easeIn, mEnd - easeOut];
+                    for (var km = 0; km < keyMarks.length; km++) {
+                        if (keyMarks[km] > segStart + 0.04 && keyMarks[km] < segEnd - 0.04) {
+                            pts.push(keyMarks[km]);
+                        }
                     }
+                    pts.sort(function (a, b) { return a - b; });
+                    for (var pi = 0; pi < pts.length; pi++) {
+                        var absT = pts[pi];
+                        var srcT = clipIn + (absT - clipStart);
+                        var ev = evalAt(absT, baseScale, basePos);
+                        xSetPropKey(scaleProp, srcT, ev.scale, interp);
+                        if (posProp) xSetPropKey(posProp, srcT, ev.pos, interp);
+                    }
+                    clipHits++;
                 }
-                placed++;
+                if (clipHits > 0) placed++;
             }
             return xOk({ trackIndex: trackIndex, zoomsPlaced: placed });
         } catch (e) {
@@ -2030,6 +2059,97 @@ var XHost = {
                 timeSec: timeSec,
                 findFreeTrack: true
             });
+        } catch (e) {
+            return xErr(e);
+        }
+    },
+
+    // 33. Import MOGRT Motion Graphics Template onto timeline
+    importMogrt: function (arg) {
+        try {
+            if (!app.project || !app.project.activeSequence) return xErr("No active sequence");
+            var spec = xParseArg(arg);
+            var seq = app.project.activeSequence;
+            var f = new File(String(spec.filePath || ""));
+            if (!f.exists) return xErr("MOGRT file not found: " + spec.filePath);
+            var timeSec = typeof spec.timeSec === "number" ? spec.timeSec : xTicksToSec(seq.getPlayerPosition());
+            var vTrack = (typeof spec.videoTrackIndex === "number") ? spec.videoTrackIndex : 3;
+            var aTrack = (typeof spec.audioTrackIndex === "number") ? spec.audioTrackIndex : 2;
+            var tTicks = String(xCreateTime(timeSec).ticks);
+            var mgtItem = seq.importMGT(f.fsName, tTicks, vTrack, aTrack);
+            if (!mgtItem) return xErr("importMGT returned null");
+            var updated = 0;
+            if (spec.textOverrides && mgtItem.getMGTComponent) {
+                var comp = mgtItem.getMGTComponent();
+                if (comp && comp.properties) {
+                    for (var pi = 0; pi < comp.properties.numItems; pi++) {
+                        var prop = comp.properties[pi];
+                        var pName = String(prop.displayName || "");
+                        if (spec.textOverrides[pName] !== undefined) {
+                            try {
+                                prop.setValue(String(spec.textOverrides[pName]), true);
+                                updated++;
+                            } catch (eu) {}
+                        }
+                    }
+                }
+            }
+            return xOk({ path: f.fsName, timeSec: timeSec, videoTrackIndex: vTrack, textUpdated: updated });
+        } catch (e) {
+            return xErr(e);
+        }
+    },
+
+    // 34. Apply native Premiere Pro transition via QE DOM at clip edge
+    applyTransition: function (arg) {
+        try {
+            if (!app.project || !app.project.activeSequence) return xErr("No active sequence");
+            var spec = xParseArg(arg);
+            var qeProj = xEnsureQE();
+            if (!qeProj) return xErr("QE DOM unavailable");
+            var qeSeq = qeProj.getActiveSequence();
+            if (!qeSeq) return xErr("QE active sequence unavailable");
+            var trackType = String(spec.trackType || "video");
+            var trackIndex = (typeof spec.trackIndex === "number") ? spec.trackIndex : 0;
+            var tName = String(spec.transitionName || (trackType === "audio" ? "Constant Power" : "Cross Dissolve"));
+            var timeSec = Number(spec.timeSec) || 0;
+            var edge = String(spec.edge || "in"); // "in" or "out"
+            var durSec = Number(spec.durationSec) || 0.5;
+            var trObj = trackType === "audio"
+                ? qeProj.getAudioTransitionByName(tName)
+                : qeProj.getVideoTransitionByName(tName);
+            if (!trObj) return xErr("Transition not found: " + tName);
+            var seq = app.project.activeSequence;
+            var domTr = trackType === "audio" ? seq.audioTracks[trackIndex] : seq.videoTracks[trackIndex];
+            if (!domTr) return xErr("Invalid trackIndex: " + trackIndex);
+            var targetClip = null;
+            for (var ci = 0; ci < domTr.clips.numItems; ci++) {
+                var c = domTr.clips[ci];
+                var cs = xTicksToSec(c.start);
+                var ce = xTicksToSec(c.end);
+                if ((edge === "in" && Math.abs(cs - timeSec) < 0.25) ||
+                    (edge === "out" && Math.abs(ce - timeSec) < 0.25) ||
+                    (timeSec >= cs && timeSec <= ce)) {
+                    targetClip = c;
+                    break;
+                }
+            }
+            if (!targetClip) return xErr("No clip found near " + timeSec + "s on " + trackType + " " + trackIndex);
+            var qeClip = xFindQeClip(qeSeq, trackType, trackIndex, targetClip);
+            if (!qeClip) return xErr("Matching QE clip not found");
+            var isStart = (edge === "in");
+            var frames = Math.max(1, Math.round(durSec * xGetSeqFps(seq)));
+            var ok = false;
+            try {
+                qeClip.addTransition(trObj, isStart, String(frames) + "f");
+                ok = true;
+            } catch (ea) {
+                try {
+                    qeClip.addTransition(trObj, isStart);
+                    ok = true;
+                } catch (eb) {}
+            }
+            return xOk({ applied: ok, transition: tName, trackType: trackType, trackIndex: trackIndex, edge: edge, timeSec: timeSec });
         } catch (e) {
             return xErr(e);
         }

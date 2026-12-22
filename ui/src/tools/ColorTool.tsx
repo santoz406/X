@@ -1,7 +1,16 @@
 import { useState } from "react";
-import { SlidersHorizontal } from "lucide-react";
+import { SlidersHorizontal, Sparkles } from "lucide-react";
 import { Button, Card, Input, SegmentedTabs, SliderRow } from "../components/ui/primitives";
-import { evalHost, type SequenceInfo } from "../lib/cep";
+import {
+  evalHost,
+  getEngineDir,
+  getTmpDir,
+  loadConfig,
+  nodeFs,
+  nodePath,
+  runProcess,
+  type SequenceInfo,
+} from "../lib/cep";
 import { tr, type Lang } from "../lib/i18n";
 
 interface GradeState {
@@ -73,6 +82,44 @@ export function ColorTool({ lang, seq }: { lang: Lang; seq: SequenceInfo | null 
     );
   }
 
+  async function runAutoColor() {
+    if (!nodePath || !nodeFs) {
+      setStatus("Open inside Adobe Premiere Pro.");
+      return;
+    }
+    setStatus("Analyzing frame with OpenCV...");
+    const cfg = loadConfig();
+    const info = await evalHost<SequenceInfo>("getActiveSequence");
+    if (!info.ok || !info.active) {
+      setStatus(info.error || "No active sequence");
+      return;
+    }
+    const pngPath = nodePath.join(getTmpDir(), `x_autocolor_${Date.now()}.png`);
+    const exp = await evalHost("exportFramePNG", { timeSec: info.playhead || 0, outPath: pngPath });
+    if (!exp.ok || !exp.path) {
+      setStatus(exp.error || "Frame export failed");
+      return;
+    }
+    const script = nodePath.join(getEngineDir(), "analyze_color.py");
+    const run = await runProcess(cfg.pythonPath || "python", [script, exp.path, "--style", "vibrant"]);
+    try {
+      if (nodeFs.existsSync(exp.path)) nodeFs.unlinkSync(exp.path);
+    } catch {
+      // ignore
+    }
+    if (run.code !== 0) {
+      setStatus(run.stderr || "Auto color failed");
+      return;
+    }
+    const parsed = JSON.parse(run.stdout.trim().split("\n").pop() || "{}");
+    if (parsed.ok && parsed.lumetriValues) {
+      setVals((prev) => ({ ...prev, ...parsed.lumetriValues }));
+      setStatus(`Auto Color ready (score ${parsed.colorScore}%). Click Apply.`);
+    } else {
+      setStatus(parsed.error || "Analysis error");
+    }
+  }
+
   return (
     <div className="space-y-3">
       <SegmentedTabs
@@ -83,6 +130,11 @@ export function ColorTool({ lang, seq }: { lang: Lang; seq: SequenceInfo | null 
           { value: "in_out", label: tr(lang, "inOut") },
         ]}
       />
+
+      <Button className="w-full" onClick={runAutoColor}>
+        <Sparkles className="h-3.5 w-3.5" />
+        Auto Color (OpenCV Frame Analysis)
+      </Button>
 
       <div className="grid grid-cols-3 gap-1.5">
         {LOOKS.map((l) => (

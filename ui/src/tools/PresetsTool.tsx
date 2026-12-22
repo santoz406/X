@@ -104,6 +104,29 @@ export function PresetsTool({ lang }: { lang: Lang; seq: SequenceInfo | null }) 
         />
       </div>
 
+      <div className="flex gap-1.5">
+        <Button
+          size="sm"
+          className="flex-1"
+          onClick={async () => {
+            const res = await evalHost("smartPasteAttributes");
+            setStatus(res.ok ? `Copied FX to ${res.targetCount} clip(s)` : res.error || "Select 2+ clips");
+          }}
+        >
+          Smart Paste
+        </Button>
+        <Button
+          size="sm"
+          className="flex-1"
+          onClick={async () => {
+            const res = await evalHost("autoOrganizeBins");
+            setStatus(res.ok ? `Organized ${res.movedItems} item(s)` : res.error || "Organize failed");
+          }}
+        >
+          Organize Bins
+        </Button>
+      </div>
+
       {tab === "presets" && (
         <div className="flex gap-1.5">
           <Input

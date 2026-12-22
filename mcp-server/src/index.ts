@@ -346,5 +346,177 @@ server.tool(
   async (args) => jsonText(await jsx("exportSequence", args))
 );
 
+// 21. x_introspect_premiere
+server.tool(
+  "x_introspect_premiere",
+  "Run Premiere Pro live capability diagnostics (version, QE DOM, installed effects, gaps, muted tracks).",
+  {},
+  async () => jsonText(await jsx("introspectPremiere"))
+);
+
+// 22. x_benchmark_quality
+server.tool(
+  "x_benchmark_quality",
+  "Audit edit output quality 0-100% across Audio (LUFS/TP), Pacing, Color, Captions, and Hygiene with auto-fix suggestions.",
+  {
+    scopeMode: z.enum(["in_out", "sequence"]).default("in_out"),
+    targetLufs: z.number().default(-14),
+    style: z.enum(["natural", "vibrant", "gaming", "filmic"]).default("vibrant"),
+  },
+  async (args) => jsonText(await callBridge("/action/benchmark", "POST", args))
+);
+
+// 23. x_auto_color
+server.tool(
+  "x_auto_color",
+  "Analyze timeline frame luminance/clipping/WB/saturation locally with OpenCV and apply Lumetri Auto Color.",
+  {
+    style: z.enum(["natural", "vibrant", "gaming", "filmic"]).default("vibrant"),
+    timeSec: z.number().optional(),
+    selectedOnly: z.boolean().optional(),
+    trackIndex: z.number().optional(),
+    inSec: z.number().optional(),
+    outSec: z.number().optional(),
+    apply: z.boolean().default(true),
+  },
+  async (args) => jsonText(await callBridge("/action/auto-color", "POST", args))
+);
+
+// 24. x_smart_roughcut
+server.tool(
+  "x_smart_roughcut",
+  "Detect retakes, fillers, recording chatter, profanity, chapters, and viral clips from local transcript JSON.",
+  {
+    transcriptPath: z.string().optional(),
+    glossary: z.record(z.string()).optional(),
+    extraProfanity: z.string().optional(),
+    outSrt: z.string().optional(),
+  },
+  async (args) => jsonText(await callBridge("/action/smart-roughcut", "POST", args))
+);
+
+// 25. x_smart_beats
+server.tool(
+  "x_smart_beats",
+  "Detect audio beats and BPM locally via FFmpeg/NumPy and optionally add Premiere beat markers.",
+  {
+    scopeMode: z.enum(["in_out", "sequence"]).default("in_out"),
+    sensitivity: z.number().default(1.45),
+    addMarkers: z.boolean().default(true),
+  },
+  async (args) => jsonText(await callBridge("/action/detect-beats", "POST", args))
+);
+
+// 26. x_smart_profanity
+server.tool(
+  "x_smart_profanity",
+  "Mute or bleep profanity hit timestamps on the voice track using a locally generated 1kHz bleep WAV.",
+  {
+    hits: z.array(z.object({ start: z.number(), end: z.number(), word: z.string().optional() })),
+    mode: z.enum(["bleep", "mute"]).default("bleep"),
+    voiceTrack: z.number().default(0),
+  },
+  async (args) => {
+    let bleepWavPath = "";
+    if (args.mode === "bleep") {
+      const gen = await callBridge("/action/render-graphic", "POST", { kind: "bleep", duration: 0.45 });
+      if (gen.ok && gen.path) bleepWavPath = gen.path;
+    }
+    return jsonText(await jsx("applyProfanityBleep", { ...args, bleepWavPath }));
+  }
+);
+
+// 27. x_auto_ducking
+server.tool(
+  "x_auto_ducking",
+  "Automatically keyframe music track volume ducking underneath speech ranges.",
+  {
+    musicTrack: z.number().default(1),
+    normalDb: z.number().default(-14),
+    duckDb: z.number().default(-28),
+    rampSec: z.number().default(0.25),
+    speechRanges: z.array(z.object({ start: z.number(), end: z.number() })),
+  },
+  async (args) => jsonText(await jsx("applyAutoDucking", args))
+);
+
+// 28. x_smart_grid
+server.tool(
+  "x_smart_grid",
+  "Apply PiP, Split-Screen, 2x2 Grid, or 9:16 Vertical Reframe layout to selected/targeted clips.",
+  {
+    layout: z.enum(["pip_tl", "pip_tr", "pip_bl", "pip_br", "split_lr", "split_tb", "grid_2x2", "vertical_9_16", "reset"]),
+    sizePercent: z.number().default(28),
+    marginPercent: z.number().default(3),
+    selectedOnly: z.boolean().default(true),
+    trackIndex: z.number().optional(),
+  },
+  async (args) => jsonText(await jsx("applySmartGrid", args))
+);
+
+// 29. x_graphics_safezone
+server.tool(
+  "x_graphics_safezone",
+  "Generate transparent Safe Zone overlays (TikTok/Reels/Shorts/16:9) or Lower Third PNG cards and place them on timeline.",
+  {
+    kind: z.enum(["safe-zone", "lower-third"]).default("safe-zone"),
+    platform: z.enum(["tiktok", "reels", "shorts", "youtube_16_9"]).optional(),
+    title: z.string().optional(),
+    subtitle: z.string().optional(),
+    place: z.boolean().default(true),
+  },
+  async (args) => jsonText(await callBridge("/action/render-graphic", "POST", args))
+);
+
+// 30. x_voiceover
+server.tool(
+  "x_voiceover",
+  "Generate free offline voice-over WAV (Windows TTS) and place at playhead.",
+  {
+    text: z.string().min(1),
+    rate: z.number().min(-5).max(5).default(0),
+    place: z.boolean().default(true),
+  },
+  async (args) => jsonText(await callBridge("/action/render-graphic", "POST", { kind: "voiceover", ...args }))
+);
+
+// 31. x_smart_paste
+server.tool(
+  "x_smart_paste",
+  "Copy Motion, Opacity, and applied effects from the first selected clip onto other selected clips.",
+  {},
+  async () => jsonText(await jsx("smartPasteAttributes"))
+);
+
+// 32. x_auto_organize_bins
+server.tool(
+  "x_auto_organize_bins",
+  "Auto-organize unbinned project items into numbered Video/Audio/Images/Sequences/Graphics bins.",
+  {},
+  async () => jsonText(await jsx("autoOrganizeBins"))
+);
+
+// 33. x_podcast_multicam
+server.tool(
+  "x_podcast_multicam",
+  "Switch active speaker camera track across timeline segments for podcast/multicam edits.",
+  {
+    segments: z.array(z.object({ start: z.number(), end: z.number(), activeTrack: z.number() })),
+  },
+  async (args) => jsonText(await jsx("applyPodcastMulticam", args))
+);
+
+// 34. x_create_viral_clip
+server.tool(
+  "x_create_viral_clip",
+  "Duplicate the active sequence into X-Virals bin with In/Out set to a viral segment range.",
+  {
+    startSec: z.number(),
+    endSec: z.number(),
+    title: z.string().default("Viral Clip"),
+  },
+  async (args) => jsonText(await jsx("createSubSequenceFromRange", args))
+);
+
 const transport = new StdioServerTransport();
 await server.connect(transport);

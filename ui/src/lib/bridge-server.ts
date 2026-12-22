@@ -238,6 +238,199 @@ export function startBridgeServer(port: number, onStatus?: (ok: boolean, msg: st
         return;
       }
 
+      if (urlPath === "/action/auto-color" && req.method === "POST") {
+        const body = await readJsonBody(req);
+        const cfg = loadConfig();
+        const seq = await evalHost("getActiveSequence");
+        if (!seq.ok || !seq.active) {
+          sendJson(res, 400, { ok: false, error: "No active sequence" });
+          return;
+        }
+        const t = typeof body.timeSec === "number" ? body.timeSec : seq.playhead || 0;
+        const pngPath = nodePath.join(getTmpDir(), `x_color_${Date.now()}.png`);
+        const exp = await evalHost("exportFramePNG", { timeSec: t, outPath: pngPath });
+        if (!exp.ok || !exp.path) {
+          sendJson(res, 500, exp);
+          return;
+        }
+        const pyScript = nodePath.join(getEngineDir(), "analyze_color.py");
+        const run = await runProcess(cfg.pythonPath || "python", [
+          pyScript,
+          exp.path,
+          "--style",
+          body.style || "vibrant",
+        ]);
+        try {
+          if (nodeFs.existsSync(exp.path)) nodeFs.unlinkSync(exp.path);
+        } catch {
+          // ignore
+        }
+        if (run.code !== 0) {
+          sendJson(res, 500, { ok: false, error: run.stderr || run.stdout });
+          return;
+        }
+        const analysis = JSON.parse(run.stdout.trim().split("\n").pop() || "{}");
+        if (body.apply !== false && analysis.ok && analysis.lumetriValues) {
+          const applied = await evalHost("applyColorGrade", {
+            selectedOnly: body.selectedOnly ?? true,
+            trackIndex: body.trackIndex,
+            inSec: body.inSec,
+            outSec: body.outSec,
+            values: analysis.lumetriValues,
+          });
+          sendJson(res, 200, { ...analysis, applied });
+          return;
+        }
+        sendJson(res, 200, analysis);
+        return;
+      }
+
+      if (urlPath === "/action/detect-beats" && req.method === "POST") {
+        const body = await readJsonBody(req);
+        const cfg = loadConfig();
+        const seq = await evalHost("getActiveSequence");
+        if (!seq.ok || !seq.active) {
+          sendJson(res, 400, { ok: false, error: "No active sequence" });
+          return;
+        }
+        const epr = findWavEprPreset(seq.appDir);
+        const wavPath = nodePath.join(getTmpDir(), "x_beats_input.wav");
+        const exp = await evalHost("exportAudioWAV", {
+          outWavPath: wavPath,
+          eprPath: epr,
+          scopeMode: body.scopeMode || "in_out",
+          tracksCsv: body.tracksCsv || "",
+        });
+        if (!exp.ok) {
+          sendJson(res, 500, exp);
+          return;
+        }
+        const pyScript = nodePath.join(getEngineDir(), "detect_beats.py");
+        const offset = body.scopeMode === "in_out" ? seq.inPoint || 0 : 0;
+        const run = await runProcess(cfg.pythonPath || "python", [
+          pyScript,
+          wavPath,
+          "--sensitivity",
+          String(body.sensitivity ?? 1.45),
+          "--offset",
+          String(offset),
+        ]);
+        if (run.code !== 0) {
+          sendJson(res, 500, { ok: false, error: run.stderr || run.stdout });
+          return;
+        }
+        const parsed = JSON.parse(run.stdout.trim().split("\n").pop() || "{}");
+        if (body.addMarkers && parsed.ok && Array.isArray(parsed.beats)) {
+          const mk = await evalHost("addBatchMarkers", {
+            markers: parsed.beats.slice(0, 120).map((b: any, i: number) => ({
+              time: b.time,
+              name: `Beat ${i + 1}`,
+              colorIndex: 1,
+            })),
+          });
+          sendJson(res, 200, { ...parsed, markersAdded: mk });
+          return;
+        }
+        sendJson(res, 200, parsed);
+        return;
+      }
+
+      if (urlPath === "/action/smart-roughcut" && req.method === "POST") {
+        const body = await readJsonBody(req);
+        const cfg = loadConfig();
+        const jsonPath = body.transcriptPath || nodePath.join(getTmpDir(), "x_transcript.json");
+        const pyScript = nodePath.join(getEngineDir(), "detect_retakes_profanity.py");
+        const args = [pyScript, jsonPath];
+        if (body.glossary) args.push("--glossary", JSON.stringify(body.glossary));
+        if (body.extraProfanity) args.push("--extra-profanity", body.extraProfanity);
+        if (body.outSrt) args.push("--out-srt", body.outSrt);
+        const run = await runProcess(cfg.pythonPath || "python", args);
+        if (run.code !== 0) {
+          sendJson(res, 500, { ok: false, error: run.stderr || run.stdout });
+          return;
+        }
+        const parsed = JSON.parse(run.stdout.trim().split("\n").pop() || "{}");
+        sendJson(res, 200, parsed);
+        return;
+      }
+
+      if (urlPath === "/action/render-graphic" && req.method === "POST") {
+        const body = await readJsonBody(req);
+        const cfg = loadConfig();
+        const pyScript = nodePath.join(getEngineDir(), "render_graphics.py");
+        const kind = body.kind || "safe-zone";
+        const outPath =
+          body.outPath ||
+          nodePath.join(
+            getTmpDir(),
+            `x_${kind}_${Date.now()}.${kind === "bleep" || kind === "voiceover" ? "wav" : "png"}`
+          );
+        const args = [pyScript, kind, "--out", outPath];
+        if (kind === "safe-zone") args.push("--platform", body.platform || "tiktok");
+        else if (kind === "lower-third") {
+          args.push("--title", body.title || "Title", "--subtitle", body.subtitle || "");
+        } else if (kind === "bleep") {
+          args.push("--duration", String(body.duration || 0.5));
+        } else if (kind === "voiceover") {
+          args.push("--text", body.text || "", "--rate", String(body.rate || 0));
+        }
+        const run = await runProcess(cfg.pythonPath || "python", args);
+        if (run.code !== 0) {
+          sendJson(res, 500, { ok: false, error: run.stderr || run.stdout });
+          return;
+        }
+        const parsed = JSON.parse(run.stdout.trim().split("\n").pop() || "{}");
+        if (body.place && parsed.ok && parsed.path) {
+          const placed = await evalHost(
+            kind === "voiceover" || kind === "bleep" ? "placeMediaAtTime" : "placeImageOrGraphic",
+            kind === "voiceover" || kind === "bleep"
+              ? { filePath: parsed.path, trackType: "audio", trackIndex: 1, findFreeTrack: true }
+              : { filePath: parsed.path }
+          );
+          sendJson(res, 200, { ...parsed, placed });
+          return;
+        }
+        sendJson(res, 200, parsed);
+        return;
+      }
+
+      if (urlPath === "/action/benchmark" && req.method === "POST") {
+        const body = await readJsonBody(req);
+        const cfg = loadConfig();
+        const seq = await evalHost("getActiveSequence");
+        if (!seq.ok || !seq.active) {
+          sendJson(res, 400, { ok: false, error: "No active sequence" });
+          return;
+        }
+        const epr = findWavEprPreset(seq.appDir);
+        const wavPath = nodePath.join(getTmpDir(), "x_bench_audio.wav");
+        await evalHost("exportAudioWAV", {
+          outWavPath: wavPath,
+          eprPath: epr,
+          scopeMode: body.scopeMode || "in_out",
+        });
+        const pngPath = nodePath.join(getTmpDir(), "x_bench_frame.png");
+        const midT = seq.inPoint && seq.outPoint > seq.inPoint ? (seq.inPoint + seq.outPoint) / 2 : (seq.duration || 0) / 2;
+        const fr = await evalHost("exportFramePNG", { timeSec: midT, outPath: pngPath });
+        const pyScript = nodePath.join(getEngineDir(), "benchmark_quality.py");
+        const args = [pyScript, "--audio", wavPath, "--target-lufs", String(body.targetLufs ?? -14), "--style", body.style || "vibrant"];
+        if (fr.ok && fr.path) args.push("--frames", fr.path);
+        const trJson = nodePath.join(getTmpDir(), "x_transcript.json");
+        if (nodeFs.existsSync(trJson)) args.push("--transcript", trJson);
+        const run = await runProcess(cfg.pythonPath || "python", args, 180000);
+        try {
+          if (fr.path && nodeFs.existsSync(fr.path)) nodeFs.unlinkSync(fr.path);
+        } catch {
+          // ignore
+        }
+        if (run.code !== 0) {
+          sendJson(res, 500, { ok: false, error: run.stderr || run.stdout });
+          return;
+        }
+        sendJson(res, 200, JSON.parse(run.stdout.trim().split("\n").pop() || "{}"));
+        return;
+      }
+
       sendJson(res, 404, { ok: false, error: "Not found" });
     } catch (err) {
       sendJson(res, 500, { ok: false, error: err instanceof Error ? err.message : String(err) });

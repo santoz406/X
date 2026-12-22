@@ -242,6 +242,74 @@ export function AudioSfxTool({ lang }: { lang: Lang; seq: SequenceInfo | null })
               <Button size="sm" onClick={() => applyGainToTrack(1, -34, false)}>-34 dB</Button>
             </div>
           </Card>
+
+          <div className="grid grid-cols-2 gap-1.5">
+            <Button
+              size="sm"
+              disabled={busy}
+              onClick={async () => {
+                if (!nodePath) return;
+                setBusy(true);
+                setStatus("Detecting beats...");
+                try {
+                  const cfg = loadConfig();
+                  const info = await evalHost<SequenceInfo>("getActiveSequence");
+                  const epr = findWavEprPreset(info.appDir);
+                  const wavPath = nodePath.join(getTmpDir(), "x_beats.wav");
+                  const exp = await evalHost("exportAudioWAV", { outWavPath: wavPath, eprPath: epr, scopeMode: "in_out" });
+                  if (!exp.ok) { setStatus(exp.error || "WAV failed"); return; }
+                  const run = await runProcess(cfg.pythonPath || "python", [
+                    nodePath.join(getEngineDir(), "detect_beats.py"),
+                    wavPath,
+                    "--offset",
+                    String(info.inPoint || 0),
+                  ]);
+                  const parsed = JSON.parse(run.stdout.trim().split("\n").pop() || "{}");
+                  if (parsed.ok && parsed.beats?.length) {
+                    await evalHost("addBatchMarkers", {
+                      markers: parsed.beats.slice(0, 120).map((b: { time: number }, i: number) => ({
+                        time: b.time,
+                        name: `Beat ${i + 1}`,
+                        colorIndex: 1,
+                      })),
+                    });
+                    setStatus(`${parsed.beatCount} beats (${parsed.bpm} BPM) added as markers`);
+                  } else setStatus(parsed.error || "No beats detected");
+                } finally { setBusy(false); }
+              }}
+            >
+              Smart Beats
+            </Button>
+            <Button
+              size="sm"
+              disabled={busy}
+              onClick={async () => {
+                if (!nodePath) return;
+                const txt = window.prompt("Offline Voice Over text:");
+                if (!txt) return;
+                setBusy(true);
+                try {
+                  const cfg = loadConfig();
+                  const outWav = nodePath.join(getTmpDir(), `x_vo_${Date.now()}.wav`);
+                  const run = await runProcess(cfg.pythonPath || "python", [
+                    nodePath.join(getEngineDir(), "render_graphics.py"),
+                    "voiceover",
+                    "--text",
+                    txt,
+                    "--out",
+                    outWav,
+                  ]);
+                  const parsed = JSON.parse(run.stdout.trim().split("\n").pop() || "{}");
+                  if (parsed.ok) {
+                    const pl = await evalHost("placeMediaAtTime", { filePath: parsed.path, trackType: "audio", trackIndex: 1, findFreeTrack: true });
+                    setStatus(pl.ok ? "VoiceOver placed on timeline" : pl.error || "Place failed");
+                  } else setStatus(parsed.error || "TTS failed");
+                } finally { setBusy(false); }
+              }}
+            >
+              Voice Over
+            </Button>
+          </div>
         </div>
       ) : (
         <div className="space-y-2.5">

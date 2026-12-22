@@ -9,6 +9,8 @@ import {
   Download,
   Terminal,
   Search,
+  LayoutGrid,
+  Activity,
 } from "lucide-react";
 import { useState } from "react";
 import { Input } from "../components/ui/primitives";
@@ -23,9 +25,13 @@ export type ToolId =
   | "smartease"
   | "color"
   | "audiosfx"
+  | "graphics"
+  | "audit"
   | "export"
   | "assistant"
   | "settings";
+
+type Cat = "all" | "cut" | "text" | "motion" | "color" | "audio" | "sys";
 
 export function HomeGrid({
   lang,
@@ -35,28 +41,53 @@ export function HomeGrid({
   onSelect: (id: ToolId) => void;
 }) {
   const [query, setQuery] = useState("");
+  const [cat, setCat] = useState<Cat>("all");
 
-  const items: Array<{ id: ToolId; title: string; desc: string; icon: typeof Scissors }> = [
-    { id: "autocut", title: tr(lang, "autoCut"), desc: tr(lang, "autoCutDesc"), icon: Scissors },
-    { id: "captions", title: tr(lang, "captions"), desc: tr(lang, "captionsDesc"), icon: Captions },
-    { id: "presets", title: tr(lang, "presets"), desc: tr(lang, "presetsDesc"), icon: Layers },
-    { id: "autozoom", title: tr(lang, "autoZoom"), desc: tr(lang, "autoZoomDesc"), icon: ZoomIn },
-    { id: "smartease", title: tr(lang, "smartEase"), desc: tr(lang, "smartEaseDesc"), icon: Spline },
-    { id: "color", title: tr(lang, "color"), desc: tr(lang, "colorDesc"), icon: SlidersHorizontal },
-    { id: "audiosfx", title: tr(lang, "audioSfx"), desc: tr(lang, "audioSfxDesc"), icon: AudioLines },
-    { id: "export", title: tr(lang, "export"), desc: tr(lang, "exportDesc"), icon: Download },
-    { id: "assistant", title: tr(lang, "assistant"), desc: tr(lang, "assistantDesc"), icon: Terminal },
+  const items: Array<{ id: ToolId; title: string; desc: string; icon: typeof Scissors; cat: Cat }> = [
+    { id: "autocut", title: tr(lang, "autoCut"), desc: tr(lang, "autoCutDesc"), icon: Scissors, cat: "cut" },
+    { id: "captions", title: tr(lang, "captions"), desc: tr(lang, "captionsDesc"), icon: Captions, cat: "text" },
+    { id: "presets", title: tr(lang, "presets"), desc: tr(lang, "presetsDesc"), icon: Layers, cat: "motion" },
+    { id: "autozoom", title: tr(lang, "autoZoom"), desc: tr(lang, "autoZoomDesc"), icon: ZoomIn, cat: "motion" },
+    { id: "smartease", title: tr(lang, "smartEase"), desc: tr(lang, "smartEaseDesc"), icon: Spline, cat: "motion" },
+    { id: "color", title: tr(lang, "color"), desc: tr(lang, "colorDesc"), icon: SlidersHorizontal, cat: "color" },
+    { id: "audiosfx", title: tr(lang, "audioSfx"), desc: tr(lang, "audioSfxDesc"), icon: AudioLines, cat: "audio" },
+    {
+      id: "graphics",
+      title: lang === "pt" ? "Layout & Safe Zones" : "Layout & Graphics",
+      desc: lang === "pt" ? "PiP, grids, overlays, titles" : "PiP, grid, safe zones, titles",
+      icon: LayoutGrid,
+      cat: "motion",
+    },
+    {
+      id: "audit",
+      title: lang === "pt" ? "Auditoria & Score" : "Quality & Audit",
+      desc: lang === "pt" ? "Benchmark 0-100% e diagnostico" : "0-100% benchmark & diagnostics",
+      icon: Activity,
+      cat: "sys",
+    },
+    { id: "export", title: tr(lang, "export"), desc: tr(lang, "exportDesc"), icon: Download, cat: "sys" },
+    { id: "assistant", title: tr(lang, "assistant"), desc: tr(lang, "assistantDesc"), icon: Terminal, cat: "sys" },
+  ];
+
+  const cats: Array<{ id: Cat; label: string }> = [
+    { id: "all", label: "All" },
+    { id: "cut", label: "Cut" },
+    { id: "text", label: "Text" },
+    { id: "motion", label: "Motion" },
+    { id: "color", label: "Color" },
+    { id: "audio", label: "Audio" },
+    { id: "sys", label: "System" },
   ];
 
   const q = query.trim().toLowerCase();
-  const filtered = q
-    ? items.filter(
-        (it) => it.title.toLowerCase().includes(q) || it.desc.toLowerCase().includes(q)
-      )
-    : items;
+  const filtered = items.filter((it) => {
+    const matchCat = cat === "all" || it.cat === cat;
+    const matchQ = !q || it.title.toLowerCase().includes(q) || it.desc.toLowerCase().includes(q);
+    return matchCat && matchQ;
+  });
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-2.5">
       <div className="relative">
         <Search className="absolute left-2.5 top-2 h-4 w-4 text-muted pointer-events-none" />
         <Input
@@ -65,6 +96,23 @@ export function HomeGrid({
           placeholder={tr(lang, "searchPlaceholder")}
           className="pl-8"
         />
+      </div>
+
+      <div className="flex gap-1 overflow-x-auto pb-0.5">
+        {cats.map((c) => (
+          <button
+            key={c.id}
+            type="button"
+            onClick={() => setCat(c.id)}
+            className={`h-6 px-2 rounded-[4px] border text-[11px] shrink-0 transition-colors ${
+              cat === c.id
+                ? "bg-hover border-border-strong text-ink"
+                : "bg-input border-border text-muted hover:text-ink-2"
+            }`}
+          >
+            {c.label}
+          </button>
+        ))}
       </div>
 
       <div className="grid grid-cols-2 gap-2">

@@ -10,7 +10,9 @@ import { AutoCutTool } from "./tools/AutoCutTool";
 import { AutoZoomTool } from "./tools/AutoZoomTool";
 import { CaptionsTool } from "./tools/CaptionsTool";
 import { ColorTool } from "./tools/ColorTool";
+import { DiagnosticsTool } from "./tools/DiagnosticsTool";
 import { ExportTool } from "./tools/ExportTool";
+import { GraphicsLayoutTool } from "./tools/GraphicsLayoutTool";
 import { HomeGrid, type ToolId } from "./tools/HomeGrid";
 import { PresetsTool } from "./tools/PresetsTool";
 import { SettingsTool } from "./tools/SettingsTool";
@@ -56,6 +58,8 @@ export function App() {
     smartease: tr(lang, "smartEase"),
     color: tr(lang, "color"),
     audiosfx: tr(lang, "audioSfx"),
+    graphics: lang === "pt" ? "Layout & Safe Zones" : "Layout & Graphics",
+    audit: lang === "pt" ? "Auditoria & Score" : "Quality & Audit",
     export: tr(lang, "export"),
     assistant: tr(lang, "assistant"),
     settings: tr(lang, "settings"),
@@ -109,6 +113,8 @@ export function App() {
         {tool === "smartease" && <SmartEaseTool lang={lang} seq={seq} />}
         {tool === "color" && <ColorTool lang={lang} seq={seq} />}
         {tool === "audiosfx" && <AudioSfxTool lang={lang} seq={seq} />}
+        {tool === "graphics" && <GraphicsLayoutTool lang={lang} />}
+        {tool === "audit" && <DiagnosticsTool lang={lang} />}
         {tool === "export" && <ExportTool lang={lang} seq={seq} />}
         {tool === "assistant" && (
           <AiAssistTool lang={lang} bridgeOnline={bridgeOnline} bridgeMsg={bridgeMsg} />

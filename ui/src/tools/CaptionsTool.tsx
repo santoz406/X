@@ -230,6 +230,99 @@ export function CaptionsTool({ lang }: { lang: Lang; seq: SequenceInfo | null })
           : "Generate & Import Captions"}
       </Button>
 
+      <div className="grid grid-cols-3 gap-1.5">
+        <Button
+          size="sm"
+          disabled={busy}
+          onClick={async () => {
+            if (!nodePath) return;
+            const cfg = loadConfig();
+            const trPath = nodePath.join(getTmpDir(), "x_captions_last.json");
+            const run = await runProcess(cfg.pythonPath || "python", [
+              nodePath.join(getEngineDir(), "detect_retakes_profanity.py"),
+              trPath,
+            ]);
+            const data = JSON.parse(run.stdout.trim().split("\n").pop() || "{}");
+            if (!data.ok) { setStatus(data.error || "Generate captions first"); return; }
+            if (data.chapters?.length) {
+              await evalHost("addBatchMarkers", {
+                markers: data.chapters.map((ch: { time: number; title: string }) => ({
+                  time: ch.time,
+                  name: ch.title,
+                  colorIndex: 0,
+                })),
+              });
+            }
+            setStatus(`Added ${data.chapters?.length || 0} chapters · ${data.retakeCount} retakes · ${data.profanityCount} profanity`);
+          }}
+        >
+          Chapters
+        </Button>
+        <Button
+          size="sm"
+          disabled={busy}
+          onClick={async () => {
+            if (!nodePath) return;
+            const cfg = loadConfig();
+            const trPath = nodePath.join(getTmpDir(), "x_captions_last.json");
+            const run = await runProcess(cfg.pythonPath || "python", [
+              nodePath.join(getEngineDir(), "detect_retakes_profanity.py"),
+              trPath,
+            ]);
+            const data = JSON.parse(run.stdout.trim().split("\n").pop() || "{}");
+            if (!data.ok || !data.profanity?.length) {
+              setStatus(data.ok ? "No profanity detected." : data.error || "Generate captions first");
+              return;
+            }
+            const bleepPath = nodePath.join(getTmpDir(), "x_bleep.wav");
+            await runProcess(cfg.pythonPath || "python", [
+              nodePath.join(getEngineDir(), "render_graphics.py"),
+              "bleep",
+              "--duration",
+              "0.45",
+              "--out",
+              bleepPath,
+            ]);
+            const res = await evalHost("applyProfanityBleep", {
+              hits: data.profanity,
+              mode: "bleep",
+              bleepWavPath: bleepPath,
+              voiceTrack: 0,
+            });
+            setStatus(res.ok ? `Bleeped ${res.bleepedHits} hit(s)` : res.error || "Bleep failed");
+          }}
+        >
+          Bleep
+        </Button>
+        <Button
+          size="sm"
+          disabled={busy}
+          onClick={async () => {
+            if (!nodePath) return;
+            const cfg = loadConfig();
+            const trPath = nodePath.join(getTmpDir(), "x_captions_last.json");
+            const run = await runProcess(cfg.pythonPath || "python", [
+              nodePath.join(getEngineDir(), "detect_retakes_profanity.py"),
+              trPath,
+            ]);
+            const data = JSON.parse(run.stdout.trim().split("\n").pop() || "{}");
+            if (!data.ok || !data.virals?.length) {
+              setStatus(data.ok ? "No viral hooks detected." : data.error || "Generate captions first");
+              return;
+            }
+            const top = data.virals[0];
+            const res = await evalHost("createSubSequenceFromRange", {
+              startSec: top.start,
+              endSec: top.end,
+              title: `Viral ${Math.round(top.score)}pts`,
+            });
+            setStatus(res.ok ? `Created viral clip (${fmtTime(top.start)}-${fmtTime(top.end)}, ${top.score}pts)` : res.error || "Failed");
+          }}
+        >
+          Virals
+        </Button>
+      </div>
+
       {status && <div className="text-[11px] text-ink-2 tabular-nums">{status}</div>}
 
       {cues.length > 0 && (

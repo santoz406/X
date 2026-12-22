@@ -1574,5 +1574,448 @@ var XHost = {
         } catch (e) {
             return xErr(e);
         }
+    },
+
+    // 23. Premiere live capability introspection & timeline health audit
+    introspectPremiere: function () {
+        try {
+            var qeOk = false;
+            var vEffCount = 0;
+            var aEffCount = 0;
+            try {
+                var qp = xEnsureQE();
+                if (qp) {
+                    qeOk = true;
+                    var vl = qp.getVideoEffectList();
+                    var al = qp.getAudioEffectList();
+                    if (vl && vl.length) vEffCount = vl.length;
+                    if (al && al.length) aEffCount = al.length;
+                }
+            } catch (e0) {}
+
+            var hasProj = Boolean(app.project);
+            var seq = hasProj ? app.project.activeSequence : null;
+            var issues = [];
+            var caps = {
+                qeDom: qeOk,
+                createCaptionTrack: Boolean(seq && typeof seq.createCaptionTrack === "function"),
+                exportAsMediaDirect: Boolean(seq && typeof seq.exportAsMediaDirect === "function"),
+                mediaEncoder: Boolean(app.encoder && typeof app.encoder.encodeSequence === "function"),
+                videoEffectsInstalled: vEffCount,
+                audioEffectsInstalled: aEffCount
+            };
+
+            var gapsCount = 0;
+            var mutedAudioTracks = 0;
+            var disabledClips = 0;
+            if (seq) {
+                var prevEnd = 0;
+                if (seq.videoTracks.numTracks > 0) {
+                    var vt0 = seq.videoTracks[0];
+                    for (var c = 0; c < vt0.clips.numItems; c++) {
+                        var cl = vt0.clips[c];
+                        var cs = xTicksToSec(cl.start);
+                        var ce = xTicksToSec(cl.end);
+                        if (c > 0 && cs - prevEnd > 0.1) gapsCount++;
+                        if (cl.disabled) disabledClips++;
+                        if (ce > prevEnd) prevEnd = ce;
+                    }
+                }
+                for (var a = 0; a < seq.audioTracks.numTracks; a++) {
+                    try {
+                        if (seq.audioTracks[a].isMuted && seq.audioTracks[a].isMuted()) mutedAudioTracks++;
+                    } catch (em) {}
+                }
+                if (gapsCount > 0) issues.push("Found " + gapsCount + " black gap(s) on V1.");
+                if (mutedAudioTracks > 0) issues.push(mutedAudioTracks + " audio track(s) are muted.");
+                if (disabledClips > 0) issues.push(disabledClips + " clip(s) on V1 are disabled.");
+                var inPt = -1;
+                var outPt = -1;
+                try { inPt = xTicksToSec(seq.getInPointAsTime()); } catch (ei) {}
+                try { outPt = xTicksToSec(seq.getOutPointAsTime()); } catch (eo) {}
+                if (inPt > 0 && outPt > 0 && outPt < xTicksToSec(seq.end) - 1) {
+                    issues.push("Active In/Out marks restrict export (" + Math.round(inPt) + "s-" + Math.round(outPt) + "s).");
+                }
+            } else {
+                issues.push("No active sequence open.");
+            }
+
+            return xOk({
+                appVersion: String(app.version || ""),
+                capabilities: caps,
+                hasProject: hasProj,
+                sequenceName: seq ? String(seq.name) : "",
+                videoTracks: seq ? seq.videoTracks.numTracks : 0,
+                audioTracks: seq ? seq.audioTracks.numTracks : 0,
+                gapsOnV1: gapsCount,
+                mutedAudioTracks: mutedAudioTracks,
+                disabledClipsOnV1: disabledClips,
+                issues: issues
+            });
+        } catch (e) {
+            return xErr(e);
+        }
+    },
+
+    // 24. Smart Grid / PiP / Split-Screen / 9:16 Reframe layouts
+    applySmartGrid: function (arg) {
+        try {
+            if (!app.project || !app.project.activeSequence) return xErr("No active sequence");
+            var spec = xParseArg(arg);
+            var seq = app.project.activeSequence;
+            var layout = String(spec.layout || "pip_tl");
+            var sizePct = Number(spec.sizePercent) || 28;
+            var marginPct = Number(spec.marginPercent) || 3;
+            spec.trackType = "video";
+            if (!spec.selectedOnly && spec.trackIndex === undefined) spec.selectedOnly = true;
+            var targets = xCollectTargetClips(seq, spec);
+            if (targets.length === 0) return xErr("Select clip(s) or specify trackIndex");
+
+            var halfW = (sizePct / 100) / 2;
+            var m = marginPct / 100;
+            var applied = 0;
+            for (var i = 0; i < targets.length; i++) {
+                var cl = targets[i].clip;
+                var motion = xFindComponent(cl, "motion", "ae.adbe motion");
+                if (!motion) continue;
+                var sp = xFindProperty(motion, ["Scale", "Escala"]);
+                var pp = xFindProperty(motion, ["Position", "Posição", "Posicao"]);
+                if (!sp || !pp) continue;
+
+                var sc = 100;
+                var pos = [0.5, 0.5];
+                if (layout === "pip_tl") { sc = sizePct; pos = [m + halfW, m + halfW]; }
+                else if (layout === "pip_tr") { sc = sizePct; pos = [1 - m - halfW, m + halfW]; }
+                else if (layout === "pip_bl") { sc = sizePct; pos = [m + halfW, 1 - m - halfW]; }
+                else if (layout === "pip_br") { sc = sizePct; pos = [1 - m - halfW, 1 - m - halfW]; }
+                else if (layout === "split_lr") { sc = 50; pos = [i % 2 === 0 ? 0.25 : 0.75, 0.5]; }
+                else if (layout === "split_tb") { sc = 50; pos = [0.5, i % 2 === 0 ? 0.25 : 0.75]; }
+                else if (layout === "grid_2x2") {
+                    sc = 50;
+                    var q = i % 4;
+                    pos = [q % 2 === 0 ? 0.25 : 0.75, q < 2 ? 0.25 : 0.75];
+                } else if (layout === "vertical_9_16") {
+                    sc = 178;
+                    pos = [0.5, 0.5];
+                } else if (layout === "reset") {
+                    sc = 100;
+                    pos = [0.5, 0.5];
+                }
+
+                try {
+                    if (sp.isTimeVarying()) sp.setTimeVarying(false);
+                    if (pp.isTimeVarying()) pp.setTimeVarying(false);
+                    sp.setValue(sc, true);
+                    pp.setValue(pos, true);
+                    applied++;
+                } catch (e1) {}
+            }
+            return xOk({ layout: layout, appliedCount: applied });
+        } catch (e) {
+            return xErr(e);
+        }
+    },
+
+    // 25. Podcast Multicam switcher (enables only active speaker video track per segment)
+    applyPodcastMulticam: function (arg) {
+        try {
+            if (!app.project || !app.project.activeSequence) return xErr("No active sequence");
+            var spec = xParseArg(arg);
+            var seq = app.project.activeSequence;
+            var segments = spec.segments || [];
+            if (!(segments instanceof Array) || segments.length === 0) return xErr("No speaker segments provided");
+            var fps = xGetSeqFps(seq);
+            var qeProj = xEnsureQE();
+            var qeSeq = qeProj ? qeProj.getActiveSequence() : null;
+            if (!qeSeq) return xErr("QE DOM unavailable");
+
+            var cutSet = {};
+            var cuts = [];
+            for (var s = 0; s < segments.length; s++) {
+                var st = Math.round(Number(segments[s].start) * fps) / fps;
+                var en = Math.round(Number(segments[s].end) * fps) / fps;
+                if (!cutSet[st]) { cutSet[st] = true; cuts.push(st); }
+                if (!cutSet[en]) { cutSet[en] = true; cuts.push(en); }
+            }
+            cuts.sort(function (a, b) { return b - a; });
+            for (var c = 0; c < cuts.length; c++) {
+                try { qeSeq.razor(xSecToTimecode(cuts[c], fps)); } catch (er) {}
+            }
+
+            var updated = 0;
+            for (var k = 0; k < segments.length; k++) {
+                var seg = segments[k];
+                var activeT = Number(seg.activeTrack) || 0;
+                for (var vt = 0; vt < seq.videoTracks.numTracks; vt++) {
+                    var tr = seq.videoTracks[vt];
+                    for (var ci = 0; ci < tr.clips.numItems; ci++) {
+                        var cl = tr.clips[ci];
+                        var mid = (xTicksToSec(cl.start) + xTicksToSec(cl.end)) / 2;
+                        if (mid >= seg.start && mid <= seg.end) {
+                            try {
+                                cl.disabled = (vt !== activeT);
+                                updated++;
+                            } catch (ed) {}
+                        }
+                    }
+                }
+            }
+            return xOk({ segments: segments.length, clipsUpdated: updated });
+        } catch (e) {
+            return xErr(e);
+        }
+    },
+
+    // 26. Auto Ducking (keyframes music track volume under speech intervals)
+    applyAutoDucking: function (arg) {
+        try {
+            if (!app.project || !app.project.activeSequence) return xErr("No active sequence");
+            var spec = xParseArg(arg);
+            var seq = app.project.activeSequence;
+            var musicTrack = typeof spec.musicTrack === "number" ? spec.musicTrack : 1;
+            var normalDb = typeof spec.normalDb === "number" ? spec.normalDb : -14;
+            var duckDb = typeof spec.duckDb === "number" ? spec.duckDb : -28;
+            var rampSec = typeof spec.rampSec === "number" ? spec.rampSec : 0.25;
+            var speech = spec.speechRanges || [];
+            if (!(speech instanceof Array) || speech.length === 0) return xErr("No speechRanges provided");
+            if (musicTrack < 0 || musicTrack >= seq.audioTracks.numTracks) return xErr("Invalid musicTrack");
+
+            var normalLin = xDbToLinear(normalDb);
+            var duckLin = xDbToLinear(duckDb);
+            var tr = seq.audioTracks[musicTrack];
+            var keyed = 0;
+            for (var ci = 0; ci < tr.clips.numItems; ci++) {
+                var cl = tr.clips[ci];
+                var cs = xTicksToSec(cl.start);
+                var ce = xTicksToSec(cl.end);
+                var cin = xTicksToSec(cl.inPoint);
+                var volComp = xFindComponent(cl, "volume", "volume");
+                if (!volComp) continue;
+                var lvl = xFindProperty(volComp, ["Level", "Nível", "Nivel"]);
+                if (!lvl) continue;
+
+                xSetPropKey(lvl, cin, normalLin, 0);
+                for (var s = 0; s < speech.length; s++) {
+                    var ss = Number(speech[s].start) || 0;
+                    var se = Number(speech[s].end) || 0;
+                    if (se <= cs || ss >= ce) continue;
+                    var rs = Math.max(cs, ss);
+                    var re = Math.min(ce, se);
+                    xSetPropKey(lvl, cin + Math.max(0, rs - cs - rampSec), normalLin, 0);
+                    xSetPropKey(lvl, cin + Math.max(0, rs - cs), duckLin, 0);
+                    xSetPropKey(lvl, cin + Math.max(0, re - cs), duckLin, 0);
+                    xSetPropKey(lvl, cin + Math.min(ce - cs, re - cs + rampSec), normalLin, 0);
+                    keyed++;
+                }
+            }
+            return xOk({ musicTrack: musicTrack, duckedRanges: keyed, normalDb: normalDb, duckDb: duckDb });
+        } catch (e) {
+            return xErr(e);
+        }
+    },
+
+    // 27. Smart Profanity Bleep / Mute
+    applyProfanityBleep: function (arg) {
+        try {
+            if (!app.project || !app.project.activeSequence) return xErr("No active sequence");
+            var spec = xParseArg(arg);
+            var seq = app.project.activeSequence;
+            var hits = spec.hits || [];
+            if (!(hits instanceof Array) || hits.length === 0) return xOk({ appliedCount: 0, note: "No profanity hits" });
+            var voiceTrack = typeof spec.voiceTrack === "number" ? spec.voiceTrack : 0;
+            var mode = String(spec.mode || "bleep");
+            var bleepWav = String(spec.bleepWavPath || "");
+
+            // Mute voice track around each hit
+            var tr = seq.audioTracks[voiceTrack];
+            var mutedLin = xDbToLinear(-60);
+            var normalLin = xDbToLinear(0);
+            var applied = 0;
+            if (tr) {
+                for (var ci = 0; ci < tr.clips.numItems; ci++) {
+                    var cl = tr.clips[ci];
+                    var cs = xTicksToSec(cl.start);
+                    var ce = xTicksToSec(cl.end);
+                    var cin = xTicksToSec(cl.inPoint);
+                    var vc = xFindComponent(cl, "volume", "volume");
+                    if (!vc) continue;
+                    var lp = xFindProperty(vc, ["Level", "Nível", "Nivel"]);
+                    if (!lp) continue;
+                    for (var h = 0; h < hits.length; h++) {
+                        var hs = Number(hits[h].start) || 0;
+                        var he = Number(hits[h].end) || 0;
+                        if (he <= cs || hs >= ce) continue;
+                        xSetPropKey(lp, cin + Math.max(0, hs - cs - 0.02), normalLin, 4);
+                        xSetPropKey(lp, cin + Math.max(0, hs - cs), mutedLin, 4);
+                        xSetPropKey(lp, cin + Math.max(0, he - cs), normalLin, 4);
+                        applied++;
+                    }
+                }
+            }
+
+            var bleeped = 0;
+            if (mode === "bleep" && bleepWav) {
+                for (var b = 0; b < hits.length; b++) {
+                    var r = JSON.parse(XHost.placeMediaAtTime({
+                        filePath: bleepWav,
+                        trackType: "audio",
+                        trackIndex: Math.min(seq.audioTracks.numTracks - 1, 2),
+                        timeSec: Number(hits[b].start) || 0,
+                        findFreeTrack: true
+                    }));
+                    if (r.ok) bleeped++;
+                }
+            }
+            return xOk({ mode: mode, mutedHits: applied, bleepedHits: bleeped });
+        } catch (e) {
+            return xErr(e);
+        }
+    },
+
+    // 28. Smart Paste Attributes from first selected clip to other selected clips
+    smartPasteAttributes: function () {
+        try {
+            if (!app.project || !app.project.activeSequence) return xErr("No active sequence");
+            var seq = app.project.activeSequence;
+            var targets = xCollectTargetClips(seq, { trackType: "video", selectedOnly: true });
+            if (targets.length < 2) return xErr("Select at least 2 video clips (1 source + 1+ targets)");
+            var src = targets[0].clip;
+            var copied = 0;
+            for (var c = 0; c < src.components.numItems; c++) {
+                var sc = src.components[c];
+                var sName = String(sc.displayName || "");
+                var isIntrinsic = (sName.toLowerCase() === "motion" || sName.toLowerCase() === "opacity");
+                var propList = [];
+                for (var p = 0; p < sc.properties.numItems; p++) {
+                    var sp = sc.properties[p];
+                    try {
+                        var v = sp.getValue();
+                        if (typeof v !== "undefined" && v !== null) {
+                            propList.push({ name: String(sp.displayName || ""), value: v });
+                        }
+                    } catch (ev) {}
+                }
+                for (var ti = 1; ti < targets.length; ti++) {
+                    var dest = targets[ti];
+                    var dComp = isIntrinsic
+                        ? xFindComponent(dest.clip, sName.toLowerCase(), null)
+                        : xApplyQeEffectIfMissing(seq, "video", dest.trackIndex, dest.clip, sName, sc.matchName || null);
+                    if (!dComp) continue;
+                    for (var dp = 0; dp < propList.length; dp++) {
+                        var dProp = xFindProperty(dComp, [propList[dp].name]);
+                        if (dProp) {
+                            try { dProp.setValue(propList[dp].value, true); } catch (eSet) {}
+                        }
+                    }
+                    copied++;
+                }
+            }
+            return xOk({ sourceClip: String(src.name), targetCount: targets.length - 1, componentOps: copied });
+        } catch (e) {
+            return xErr(e);
+        }
+    },
+
+    // 29. Auto-Organize project root items into clean numbered bins
+    autoOrganizeBins: function () {
+        try {
+            if (!app.project) return xErr("No open project");
+            var root = app.project.rootItem;
+            var toMove = [];
+            for (var i = 0; i < root.children.numItems; i++) {
+                var item = root.children[i];
+                if (!item || item.type === 2) continue;
+                toMove.push(item);
+            }
+            var moved = 0;
+            for (var m = 0; m < toMove.length; m++) {
+                var it = toMove[m];
+                var binName = "05 Graphics & Other";
+                var nm = String(it.name || "").toLowerCase();
+                var mp = "";
+                try { mp = it.getMediaPath ? String(it.getMediaPath() || "").toLowerCase() : ""; } catch (ep) {}
+                var ref = mp || nm;
+                if (it.isSequence && it.isSequence()) binName = "04 Sequences";
+                else if (/\.(mp4|mov|mkv|avi|mxf|webm)$/.test(ref)) binName = "01 Video";
+                else if (/\.(mp3|wav|m4a|aac|flac|ogg)$/.test(ref)) binName = "02 Audio";
+                else if (/\.(png|jpg|jpeg|webp|psd|svg)$/.test(ref)) binName = "03 Images";
+                else if (/\.(srt|vtt|mogrt|prfpset)$/.test(ref)) binName = "05 Graphics & Other";
+                try {
+                    var targetBin = xFindOrCreateBin(root, binName);
+                    it.moveBin(targetBin);
+                    moved++;
+                } catch (em) {}
+            }
+            return xOk({ movedItems: moved });
+        } catch (e) {
+            return xErr(e);
+        }
+    },
+
+    // 30. Create Viral/Sub-sequence marker & In/Out helper
+    createSubSequenceFromRange: function (arg) {
+        try {
+            if (!app.project || !app.project.activeSequence) return xErr("No active sequence");
+            var spec = xParseArg(arg);
+            var startSec = Number(spec.startSec) || 0;
+            var endSec = Number(spec.endSec) || startSec + 30;
+            var title = String(spec.title || "Viral Clip");
+            var seq = app.project.activeSequence;
+            var cloned = xCloneSequenceToBackup(seq, title, "X-Virals");
+            if (!cloned) return xErr("Could not clone viral sequence");
+            try {
+                cloned.setInPoint(startSec);
+                cloned.setOutPoint(endSec);
+            } catch (e1) {}
+            return xOk({ sequenceId: String(cloned.sequenceID), name: title, startSec: startSec, endSec: endSec, bin: "X-Virals" });
+        } catch (e) {
+            return xErr(e);
+        }
+    },
+
+    // 31. Add batch markers (Smart Beats / Auto Chapters / Smart Virals)
+    addBatchMarkers: function (arg) {
+        try {
+            if (!app.project || !app.project.activeSequence) return xErr("No active sequence");
+            var spec = xParseArg(arg);
+            var list = spec.markers || [];
+            if (!(list instanceof Array) || list.length === 0) return xOk({ added: 0 });
+            var seq = app.project.activeSequence;
+            var added = 0;
+            for (var i = 0; i < list.length; i++) {
+                var item = list[i];
+                var t = Number(item.time) || 0;
+                var m = seq.markers.createMarker(t);
+                m.name = String(item.name || "Beat");
+                if (item.comments) m.comments = String(item.comments);
+                if (typeof item.colorIndex === "number" && m.setColorByIndex) {
+                    try { m.setColorByIndex(item.colorIndex); } catch (ec) {}
+                }
+                added++;
+            }
+            return xOk({ added: added });
+        } catch (e) {
+            return xErr(e);
+        }
+    },
+
+    // 32. Place transparent PNG/MOV graphic on highest free video track
+    placeImageOrGraphic: function (arg) {
+        try {
+            if (!app.project || !app.project.activeSequence) return xErr("No active sequence");
+            var spec = xParseArg(arg);
+            var seq = app.project.activeSequence;
+            var topTrack = Math.max(0, seq.videoTracks.numTracks - 1);
+            var timeSec = typeof spec.timeSec === "number" ? spec.timeSec : xTicksToSec(seq.getPlayerPosition());
+            return XHost.placeMediaAtTime({
+                filePath: spec.filePath,
+                trackType: "video",
+                trackIndex: topTrack,
+                timeSec: timeSec,
+                findFreeTrack: true
+            });
+        } catch (e) {
+            return xErr(e);
+        }
     }
 };

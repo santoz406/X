@@ -165,13 +165,25 @@ export function startBridgeServer(port: number, onStatus?: (ok: boolean, msg: st
         if (body.language) args.push("--language", body.language);
         if (body.uppercase) args.push("--uppercase");
         if (body.stripPunct) args.push("--strip-punct");
+        if (body.verbatim) args.push("--verbatim");
+        if (body.initialPrompt) args.push("--initial-prompt", String(body.initialPrompt));
+        if (typeof body.beamSize === "number" && body.beamSize > 0) {
+          args.push("--beam-size", String(body.beamSize));
+        }
+        const offsetVal =
+          typeof body.offset === "number"
+            ? body.offset
+            : body.applyOffset && (body.scopeMode || "in_out") === "in_out"
+            ? seq.inPoint || 0
+            : 0;
+        if (offsetVal) args.push("--offset", String(offsetVal));
         const run = await runProcess(cfg.pythonPath || "python", args, 300000);
         if (run.code !== 0) {
           sendJson(res, 500, { ok: false, error: run.stderr || run.stdout || "Transcription failed" });
           return;
         }
         const parsed = JSON.parse(run.stdout.trim().split("\n").pop() || "{}");
-        sendJson(res, 200, parsed);
+        sendJson(res, 200, { ...parsed, wavPath });
         return;
       }
 
@@ -341,6 +353,14 @@ export function startBridgeServer(port: number, onStatus?: (ok: boolean, msg: st
         const jsonPath = body.transcriptPath || nodePath.join(getTmpDir(), "x_transcript.json");
         const pyScript = nodePath.join(getEngineDir(), "detect_retakes_profanity.py");
         const args = [pyScript, jsonPath];
+        const defaultWav = nodePath.join(getTmpDir(), "x_transcribe_input.wav");
+        const audioPath = body.audioPath || (body.detectBreaths !== false && nodeFs.existsSync(defaultWav) ? defaultWav : "");
+        if (audioPath && nodeFs.existsSync(audioPath)) {
+          args.push("--audio", audioPath);
+          if (typeof body.offset === "number") args.push("--offset", String(body.offset));
+          if (body.detectBreaths !== false) args.push("--detect-breaths");
+          if (typeof body.minSilence === "number") args.push("--min-silence", String(body.minSilence));
+        }
         if (body.glossary) args.push("--glossary", JSON.stringify(body.glossary));
         if (body.extraProfanity) args.push("--extra-profanity", body.extraProfanity);
         if (body.outSrt) args.push("--out-srt", body.outSrt);

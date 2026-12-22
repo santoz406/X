@@ -12,6 +12,12 @@ from pathlib import Path
 from typing import Any
 
 
+DEFAULT_VERBATIM_PROMPT = (
+    "Umm, uh, uhm, ah, er, hmm, like, let me restart. "
+    "Cronus Zen, Feroz Zens, Zen Studio, Fortnite, Aim Boost, Mod Menu."
+)
+
+
 def decode_audio_ffmpeg(audio_path: Path, sample_rate: int = 16000) -> Any:
     import numpy as np
 
@@ -115,6 +121,13 @@ def main() -> int:
     parser.add_argument("--max-chars", type=int, default=28, help="Max characters per subtitle cue")
     parser.add_argument("--uppercase", action="store_true", help="Uppercase caption text")
     parser.add_argument("--strip-punct", action="store_true", help="Strip punctuation from caption text")
+    parser.add_argument(
+        "--verbatim",
+        action="store_true",
+        help="Preserve um/uh fillers, stutters, false starts, and soft breath boundaries verbatim",
+    )
+    parser.add_argument("--initial-prompt", default="", help="Custom Whisper initial_prompt vocabulary/disfluency bias")
+    parser.add_argument("--beam-size", type=int, default=0, help="Whisper beam size (0=auto: 5 in verbatim, 1 otherwise)")
     parser.add_argument("--out-json", default="", help="Output JSON transcript path")
     parser.add_argument("--out-srt", default="", help="Output SRT subtitle path")
     args = parser.parse_args()
@@ -133,7 +146,17 @@ def main() -> int:
     try:
         audio_np = decode_audio_ffmpeg(audio_path, 16000)
         model = WhisperModel(args.model, device="cpu", compute_type="int8")
-        kwargs: dict[str, Any] = {"beam_size": 1, "vad_filter": True, "word_timestamps": True}
+        beam_size = args.beam_size if args.beam_size > 0 else (5 if args.verbatim else 1)
+        kwargs: dict[str, Any] = {
+            "beam_size": beam_size,
+            "vad_filter": not args.verbatim,
+            "word_timestamps": True,
+        }
+        if args.verbatim:
+            kwargs["condition_on_previous_text"] = False
+            kwargs["initial_prompt"] = args.initial_prompt.strip() or DEFAULT_VERBATIM_PROMPT
+        elif args.initial_prompt.strip():
+            kwargs["initial_prompt"] = args.initial_prompt.strip()
         if args.language and args.language.lower() != "auto":
             kwargs["language"] = args.language.lower()
 
@@ -148,6 +171,7 @@ def main() -> int:
                     "start": round(args.offset + float(w.start), 3),
                     "end": round(args.offset + float(w.end), 3),
                     "word": w.word,
+                    "probability": round(float(getattr(w, "probability", 1.0)), 3),
                 }
                 seg_words.append(item)
                 all_words.append(item)
@@ -192,6 +216,7 @@ def main() -> int:
             "language": info.language,
             "duration": round(float(info.duration), 3),
             "model": args.model,
+            "verbatim": bool(args.verbatim),
             "offset": args.offset,
             "segmentCount": len(segments),
             "cueCount": len(cues),

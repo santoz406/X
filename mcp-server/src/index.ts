@@ -112,7 +112,7 @@ server.tool(
 // 8. x_transcribe
 server.tool(
   "x_transcribe",
-  "Transcribe sequence or In/Out audio locally with faster-whisper (zero credits).",
+  "Transcribe sequence or In/Out audio locally with faster-whisper (zero credits). Use verbatim=true for rough cuts to preserve um/uh fillers and stutters.",
   {
     scopeMode: z.enum(["in_out", "sequence", "selected"]).default("in_out"),
     model: z.enum(["tiny", "base", "small", "medium", "large-v3"]).default("base"),
@@ -121,6 +121,12 @@ server.tool(
     maxChars: z.number().default(28),
     uppercase: z.boolean().default(false),
     stripPunct: z.boolean().default(false),
+    verbatim: z.boolean().default(false).describe("Preserve um/uh fillers, stutters, and false starts verbatim"),
+    initialPrompt: z.string().optional().describe("Optional Whisper initial_prompt bias"),
+    beamSize: z.number().optional().describe("Optional beam size (default 5 in verbatim, 1 otherwise)"),
+    tracksCsv: z.string().optional().describe("Optional 0-indexed audio tracks CSV e.g. '0' for solo voice"),
+    applyOffset: z.boolean().optional().describe("Add sequence inPoint offset to word timestamps"),
+    offset: z.number().optional().describe("Explicit timeline offset in seconds"),
   },
   async (args) => jsonText(await callBridge("/action/transcribe", "POST", args))
 );
@@ -385,9 +391,13 @@ server.tool(
 // 24. x_smart_roughcut
 server.tool(
   "x_smart_roughcut",
-  "Detect retakes, fillers, recording chatter, profanity, chapters, and viral clips from local transcript JSON.",
+  "Detect elongated fillers, 1/2/3-gram repeats & false starts, abandoned prefixes, acoustic breaths, dead air, profanity, chapters, and viral clips with 5ms RMS valley snapping.",
   {
     transcriptPath: z.string().optional(),
+    audioPath: z.string().optional().describe("Solo voice WAV path for breath/dead-air detection and valley snapping"),
+    offset: z.number().optional().describe("Timeline offset matching transcript timestamps"),
+    detectBreaths: z.boolean().default(true).describe("Detect audible inhales/exhales in inter-word gaps"),
+    minSilence: z.number().default(0.55).describe("Minimum inter-word dead-air silence gap in seconds"),
     glossary: z.record(z.string()).optional(),
     extraProfanity: z.string().optional(),
     outSrt: z.string().optional(),

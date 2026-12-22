@@ -1212,16 +1212,32 @@ var XHost = {
                 xSetPropKey(scaleProp, t2, zScale, interp);
                 xSetPropKey(scaleProp, t3, baseScale, interp);
 
-                if (posProp && (Math.abs(tx - 0.5) > 0.02 || Math.abs(ty - 0.5) > 0.02)) {
-                    var shiftScale = (targetScale - 100) / 100;
-                    var px = 0.5 - (tx - 0.5) * shiftScale * 0.65;
-                    var py = 0.5 - (ty - 0.5) * shiftScale * 0.65;
-                    px = Math.max(0.1, Math.min(0.9, px));
-                    py = Math.max(0.1, Math.min(0.9, py));
-                    xSetPropKey(posProp, t0, [0.5, 0.5], interp);
-                    xSetPropKey(posProp, t1, [px, py], interp);
-                    xSetPropKey(posProp, t2, [px, py], interp);
-                    xSetPropKey(posProp, t3, [0.5, 0.5], interp);
+                if (posProp) {
+                    var basePos = [0.5, 0.5];
+                    try {
+                        var bp = posProp.getValue();
+                        if (bp && bp.length >= 2) basePos = [Number(bp[0]), Number(bp[1])];
+                    } catch (ebp) {}
+                    var scaleRatio = (zScale / 100) / (baseScale / 100);
+                    var isSideBySideLeft = (Math.abs(basePos[0] - 1.0) < 0.05);
+                    if (isSideBySideLeft) {
+                        var cx = 0.5 * (1 + scaleRatio);
+                        var cy = basePos[1];
+                        xSetPropKey(posProp, t0, basePos, interp);
+                        xSetPropKey(posProp, t1, [cx, cy], interp);
+                        xSetPropKey(posProp, t2, [cx, cy], interp);
+                        xSetPropKey(posProp, t3, basePos, interp);
+                    } else if (Math.abs(tx - 0.5) > 0.02 || Math.abs(ty - 0.5) > 0.02) {
+                        var shiftScale = (targetScale - 100) / 100;
+                        var px = basePos[0] - (tx - 0.5) * shiftScale * 0.65;
+                        var py = basePos[1] - (ty - 0.5) * shiftScale * 0.65;
+                        px = Math.max(0.1, Math.min(0.9, px));
+                        py = Math.max(0.1, Math.min(0.9, py));
+                        xSetPropKey(posProp, t0, basePos, interp);
+                        xSetPropKey(posProp, t1, [px, py], interp);
+                        xSetPropKey(posProp, t2, [px, py], interp);
+                        xSetPropKey(posProp, t3, basePos, interp);
+                    }
                 }
                 placed++;
             }

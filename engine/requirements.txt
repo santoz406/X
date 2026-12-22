@@ -1,0 +1,4 @@
+faster-whisper>=1.0.3
+numpy>=1.26.0
+scenedetect[opencv]>=0.6.4
+auto-editor>=24.0.0

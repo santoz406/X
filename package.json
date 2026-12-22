@@ -1,0 +1,12 @@
+{
+  "name": "x-premiere-toolkit",
+  "version": "1.0.0",
+  "description": "Open-source zero-credit Adobe Premiere Pro CEP toolkit with local Python/FFmpeg media engines and MCP server",
+  "license": "MIT",
+  "scripts": {
+    "build:ui": "npm --prefix ui run build",
+    "build:mcp": "npm --prefix mcp-server run build",
+    "build": "npm run build:ui && npm run build:mcp",
+    "install:cep": "powershell -NoProfile -ExecutionPolicy Bypass -File ./install.ps1"
+  }
+}

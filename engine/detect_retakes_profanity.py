@@ -296,46 +296,45 @@ def detect_retakes_and_fillers(words: list[dict[str, Any]]) -> list[dict[str, An
                     "confidence": 0.88,
                 })
 
-    # 4a. 3-gram repeated sentence starts within 14s / 32 words (last-take-wins)
+    # 4a. 3-gram repeated sentence starts (tight retake window: <= 5.5s, <= 9 words apart)
+    # Prevents false positives on natural teaching callbacks later in a sentence.
     for i in range(n - 6):
         tri = norms[i : i + 3]
         if any(not t for t in tri):
             continue
-        for j in range(i + 3, min(n - 2, i + 32)):
-            if words[j]["start"] - words[i]["start"] > 14.0:
+        for j in range(i + 3, min(n - 2, i + 10)):
+            if words[j]["start"] - words[i]["start"] > 5.5:
                 break
             if norms[j : j + 3] == tri:
                 end_t = words[j]["start"] - 0.035
-                if end_t - words[i]["start"] >= 0.15:
+                if 0.15 <= end_t - words[i]["start"] <= 4.5:
                     removals.append({
                         "kind": "repeated_take",
                         "start": round(words[i]["start"], 3),
                         "end": round(end_t, 3),
                         "text": " ".join(w["word"] for w in words[i:j]),
-                        "confidence": 0.87,
+                        "confidence": 0.90,
                     })
                 break
 
-    # 4b. 2-gram false starts / repeats within 8s / 14 words (last-take-wins)
+    # 4b. 2-gram false starts / immediate restarts (tight: <= 2.4s, <= 5 words apart)
     for i in range(n - 4):
         bi = norms[i : i + 2]
-        if any(not t for t in bi):
+        if any(not t for t in bi) or bi[0] == bi[1]:
             continue
-        # Skip overly generic short prepositions unless close
-        is_generic = bi[0] in {"in", "on", "to", "of", "at", "by", "for"} and bi[1] in {"the", "a", "an", "this", "that"}
-        for j in range(i + 2, min(n - 1, i + 14)):
+        for j in range(i + 2, min(n - 1, i + 6)):
             dt = words[j]["start"] - words[i]["start"]
-            if dt > (4.0 if is_generic else 8.0):
+            if dt > 2.4:
                 break
             if norms[j : j + 2] == bi:
                 end_t = words[j]["start"] - 0.035
-                if end_t - words[i]["start"] >= 0.12:
+                if 0.12 <= end_t - words[i]["start"] <= 2.4:
                     removals.append({
                         "kind": "false_start_2gram",
                         "start": round(words[i]["start"], 3),
                         "end": round(end_t, 3),
                         "text": " ".join(w["word"] for w in words[i:j]),
-                        "confidence": 0.84,
+                        "confidence": 0.86,
                     })
                 break
 

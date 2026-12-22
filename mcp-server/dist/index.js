@@ -78,6 +78,7 @@ server.tool("x_transcribe", "Transcribe sequence or In/Out audio locally with fa
     uppercase: z.boolean().default(false),
     stripPunct: z.boolean().default(false),
     verbatim: z.boolean().default(false).describe("Preserve um/uh fillers, stutters, and false starts verbatim"),
+    chunkSec: z.number().optional().describe("Optional sliding chunk window (e.g. 14s) for ultra-sensitive um/uh/stutter detection"),
     initialPrompt: z.string().optional().describe("Optional Whisper initial_prompt bias"),
     beamSize: z.number().optional().describe("Optional beam size (default 5 in verbatim, 1 otherwise)"),
     tracksCsv: z.string().optional().describe("Optional 0-indexed audio tracks CSV e.g. '0' for solo voice"),

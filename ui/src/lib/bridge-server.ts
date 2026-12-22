@@ -170,6 +170,9 @@ export function startBridgeServer(port: number, onStatus?: (ok: boolean, msg: st
         if (typeof body.beamSize === "number" && body.beamSize > 0) {
           args.push("--beam-size", String(body.beamSize));
         }
+        if (typeof body.chunkSec === "number" && body.chunkSec >= 4) {
+          args.push("--chunk-sec", String(body.chunkSec));
+        }
         const offsetVal =
           typeof body.offset === "number"
             ? body.offset

@@ -1,7 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { Plus, Search } from "lucide-react";
-import { Button, Card, Input, SegmentedTabs } from "../components/ui/primitives";
-import { evalHost, nodeFs, type SequenceInfo } from "../lib/cep";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { evalHost, nodeFs, type SequenceInfo } from "@/lib/cep";
+import { tr, type Lang } from "@/lib/i18n";
 import {
   BUILTIN_PRESETS,
   discoverUserPrfpsets,
@@ -9,8 +14,7 @@ import {
   parsePrfpsetFile,
   saveUserJsonPreset,
   type XPreset,
-} from "../lib/prfpset";
-import { tr, type Lang } from "../lib/i18n";
+} from "@/lib/prfpset";
 
 export function PresetsTool({ lang }: { lang: Lang; seq: SequenceInfo | null }) {
   const [tab, setTab] = useState<"presets" | "effects">("presets");
@@ -21,42 +25,27 @@ export function PresetsTool({ lang }: { lang: Lang; seq: SequenceInfo | null }) 
   const [status, setStatus] = useState("");
 
   useEffect(() => {
-    const user = loadUserJsonPresets();
-    const prf = discoverUserPrfpsets();
-    setPresets([...BUILTIN_PRESETS, ...user, ...prf]);
-    evalHost<{ videoEffects?: string[]; audioEffects?: string[] }>("getInstalledEffects").then(
-      (res) => {
-        if (res.ok) {
-          setEffects([...(res.videoEffects || []), ...(res.audioEffects || [])]);
-        }
-      }
-    );
+    setPresets([...BUILTIN_PRESETS, ...loadUserJsonPresets(), ...discoverUserPrfpsets()]);
+    evalHost<{ videoEffects?: string[]; audioEffects?: string[] }>("getInstalledEffects").then((res) => {
+      if (res.ok) setEffects([...(res.videoEffects || []), ...(res.audioEffects || [])]);
+    });
   }, []);
 
   const filteredPresets = useMemo(() => {
     const q = query.trim().toLowerCase();
     return q
-      ? presets.filter(
-          (p) =>
-            p.name.toLowerCase().includes(q) ||
-            (p.description || "").toLowerCase().includes(q)
-        )
+      ? presets.filter((p) => p.name.toLowerCase().includes(q) || (p.description || "").toLowerCase().includes(q))
       : presets;
   }, [presets, query]);
 
   const filteredEffects = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const list = q ? effects.filter((e) => e.toLowerCase().includes(q)) : effects;
-    return list.slice(0, 80);
+    return (q ? effects.filter((e) => e.toLowerCase().includes(q)) : effects).slice(0, 80);
   }, [effects, query]);
 
   async function applyPreset(preset: XPreset) {
     const res = await evalHost("applyParsedPreset", { preset });
-    setStatus(
-      res.ok
-        ? `Applied "${preset.name}" (${res.effectsApplied} effect(s))`
-        : res.error || "Select a clip first"
-    );
+    setStatus(res.ok ? `Applied "${preset.name}" (${res.effectsApplied} effect(s))` : res.error || "Select a clip first");
   }
 
   async function applyEffectName(name: string) {
@@ -85,45 +74,45 @@ export function PresetsTool({ lang }: { lang: Lang; seq: SequenceInfo | null }) 
 
   return (
     <div className="space-y-3">
-      <SegmentedTabs
-        value={tab}
-        onChange={setTab}
-        options={[
-          { value: "presets", label: `Presets (${presets.length})` },
-          { value: "effects", label: `Effects (${effects.length})` },
-        ]}
-      />
+      <Tabs value={tab} onValueChange={(v) => setTab(v as typeof tab)}>
+        <TabsList className="grid w-full grid-cols-2 h-7 p-0.5">
+          <TabsTrigger value="presets" className="h-6 text-[11px] tabular-nums">Presets ({presets.length})</TabsTrigger>
+          <TabsTrigger value="effects" className="h-6 text-[11px] tabular-nums">Effects ({effects.length})</TabsTrigger>
+        </TabsList>
+      </Tabs>
 
       <div className="relative">
-        <Search className="absolute left-2.5 top-2 h-4 w-4 text-muted pointer-events-none" />
+        <Search className="absolute left-2.5 top-2 size-3.5 text-muted-foreground pointer-events-none" strokeWidth={1.6} />
         <Input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder={tab === "presets" ? "Search presets..." : "Search installed effects..."}
-          className="pl-8"
+          className="h-8 pl-8 text-[12px] shadow-none"
         />
       </div>
 
       <div className="flex gap-1.5">
         <Button
           size="sm"
-          className="flex-1"
+          variant="secondary"
+          className="flex-1 h-7 text-[11px] shadow-none"
           onClick={async () => {
             const res = await evalHost("smartPasteAttributes");
             setStatus(res.ok ? `Copied FX to ${res.targetCount} clip(s)` : res.error || "Select 2+ clips");
           }}
         >
-          Smart Paste
+          Smart paste
         </Button>
         <Button
           size="sm"
-          className="flex-1"
+          variant="secondary"
+          className="flex-1 h-7 text-[11px] shadow-none"
           onClick={async () => {
             const res = await evalHost("autoOrganizeBins");
             setStatus(res.ok ? `Organized ${res.movedItems} item(s)` : res.error || "Organize failed");
           }}
         >
-          Organize Bins
+          Organize bins
         </Button>
       </div>
 
@@ -133,46 +122,40 @@ export function PresetsTool({ lang }: { lang: Lang; seq: SequenceInfo | null }) 
             value={importPath}
             onChange={(e) => setImportPath(e.target.value)}
             placeholder="Path to .prfpset or .json..."
-            className="h-7 text-[11px]"
+            className="h-7 text-[11px] shadow-none"
           />
-          <Button size="sm" onClick={handleImportFile}>
-            <Plus className="h-3.5 w-3.5" />
+          <Button size="icon" variant="secondary" className="h-7 w-7 shrink-0 shadow-none" onClick={handleImportFile}>
+            <Plus className="size-3.5" strokeWidth={1.6} />
           </Button>
         </div>
       )}
 
-      <div className="space-y-1.5 max-h-[340px] overflow-y-auto pr-0.5">
-        {tab === "presets"
-          ? filteredPresets.map((p) => (
-              <Card
-                key={p.id}
-                className="flex items-center justify-between gap-2 px-2.5 py-2 hover:border-border-strong transition-colors"
-              >
-                <div className="min-w-0">
-                  <div className="text-[12px] font-medium text-ink truncate">{p.name}</div>
-                  {p.description && (
-                    <div className="text-[11px] text-muted truncate">{p.description}</div>
-                  )}
-                </div>
-                <Button size="sm" onClick={() => applyPreset(p)}>
-                  {tr(lang, "apply")}
-                </Button>
-              </Card>
-            ))
-          : filteredEffects.map((name) => (
-              <Card
-                key={name}
-                className="flex items-center justify-between gap-2 px-2.5 py-1.5 hover:border-border-strong transition-colors"
-              >
-                <span className="text-[12px] text-ink truncate">{name}</span>
-                <Button size="sm" onClick={() => applyEffectName(name)}>
-                  {tr(lang, "apply")}
-                </Button>
-              </Card>
-            ))}
-      </div>
+      <ScrollArea className="h-[310px] pr-1">
+        <div className="space-y-1.5">
+          {tab === "presets"
+            ? filteredPresets.map((p) => (
+                <Card key={p.id} className="flex items-center justify-between gap-2 px-2.5 py-2 shadow-none">
+                  <div className="min-w-0">
+                    <div className="text-[12px] font-medium text-foreground truncate">{p.name}</div>
+                    {p.description && <div className="text-[11px] text-muted-foreground truncate">{p.description}</div>}
+                  </div>
+                  <Button size="sm" variant="secondary" className="h-7 text-[11px] shrink-0 shadow-none" onClick={() => applyPreset(p)}>
+                    {tr(lang, "apply")}
+                  </Button>
+                </Card>
+              ))
+            : filteredEffects.map((name) => (
+                <Card key={name} className="flex items-center justify-between gap-2 px-2.5 py-1.5 shadow-none">
+                  <span className="text-[12px] text-foreground truncate">{name}</span>
+                  <Button size="sm" variant="secondary" className="h-6 px-2 text-[11px] shrink-0 shadow-none" onClick={() => applyEffectName(name)}>
+                    {tr(lang, "apply")}
+                  </Button>
+                </Card>
+              ))}
+        </div>
+      </ScrollArea>
 
-      {status && <div className="text-[11px] text-ink-2">{status}</div>}
+      {status && <p className="text-[11px] text-muted-foreground">{status}</p>}
     </div>
   );
 }

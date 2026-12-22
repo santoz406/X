@@ -1,6 +1,10 @@
 import { useState } from "react";
 import { Activity, Stethoscope } from "lucide-react";
-import { Button, Card } from "../components/ui/primitives";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Progress } from "@/components/ui/progress";
+import { Separator } from "@/components/ui/separator";
 import {
   evalHost,
   findWavEprPreset,
@@ -11,20 +15,14 @@ import {
   nodePath,
   runProcess,
   type SequenceInfo,
-} from "../lib/cep";
-import type { Lang } from "../lib/i18n";
+} from "@/lib/cep";
+import type { Lang } from "@/lib/i18n";
 
 interface IntrospectResult {
   appVersion?: string;
-  videoTracks?: number;
-  audioTracks?: number;
-  gapsOnV1?: number;
-  mutedAudioTracks?: number;
   capabilities?: {
     qeDom?: boolean;
     createCaptionTrack?: boolean;
-    exportAsMediaDirect?: boolean;
-    mediaEncoder?: boolean;
     videoEffectsInstalled?: number;
     audioEffectsInstalled?: number;
   };
@@ -48,9 +46,7 @@ export function DiagnosticsTool({ lang }: { lang: Lang }) {
     if (res.ok) {
       setIntro(res);
       setStatus(`Premiere ${res.appVersion || ""} · ${res.issues?.length || 0} issue(s)`);
-    } else {
-      setStatus(res.error || "Introspection failed");
-    }
+    } else setStatus(res.error || "Introspection failed");
   }
 
   async function runBenchmark() {
@@ -67,10 +63,9 @@ export function DiagnosticsTool({ lang }: { lang: Lang }) {
         setStatus(seq.error || "No active sequence");
         return;
       }
-      const epr = findWavEprPreset(seq.appDir);
       const wavPath = nodePath.join(getTmpDir(), "x_bench_audio.wav");
       const scope = seq.outPoint && seq.outPoint > (seq.inPoint || 0) ? "in_out" : "sequence";
-      const exp = await evalHost("exportAudioWAV", { outWavPath: wavPath, eprPath: epr, scopeMode: scope });
+      const exp = await evalHost("exportAudioWAV", { outWavPath: wavPath, eprPath: findWavEprPreset(seq.appDir), scopeMode: scope });
       if (!exp.ok) {
         setStatus(exp.error || "WAV export failed");
         return;
@@ -78,30 +73,21 @@ export function DiagnosticsTool({ lang }: { lang: Lang }) {
       const pngPath = nodePath.join(getTmpDir(), "x_bench_frame.png");
       const midT = scope === "in_out" ? ((seq.inPoint || 0) + (seq.outPoint || 0)) / 2 : (seq.duration || 0) / 2;
       const fr = await evalHost("exportFramePNG", { timeSec: midT, outPath: pngPath });
-
-      const script = nodePath.join(getEngineDir(), "benchmark_quality.py");
-      const args = [script, "--audio", wavPath, "--target-lufs", "-14", "--style", "vibrant"];
+      const args = [nodePath.join(getEngineDir(), "benchmark_quality.py"), "--audio", wavPath, "--target-lufs", "-14", "--style", "vibrant"];
       if (fr.ok && fr.path) args.push("--frames", fr.path);
       const trJson = nodePath.join(getTmpDir(), "x_captions_last.json");
       if (nodeFs.existsSync(trJson)) args.push("--transcript", trJson);
-
       const run = await runProcess(cfg.pythonPath || "python", args, 180000);
       try {
         if (fr.path && nodeFs.existsSync(fr.path)) nodeFs.unlinkSync(fr.path);
       } catch {
         // ignore
       }
-      if (run.code !== 0) {
-        setStatus(run.stderr || "Benchmark failed");
-        return;
-      }
       const parsed = JSON.parse(run.stdout.trim().split("\n").pop() || "{}");
       if (parsed.ok) {
         setBench(parsed);
-        setStatus(`Overall Quality: ${parsed.qualityPercent}%`);
-      } else {
-        setStatus(parsed.error || "Benchmark error");
-      }
+        setStatus(`Overall score: ${parsed.qualityPercent}%`);
+      } else setStatus(parsed.error || "Benchmark error");
     } finally {
       setBusy(false);
     }
@@ -110,80 +96,84 @@ export function DiagnosticsTool({ lang }: { lang: Lang }) {
   return (
     <div className="space-y-3">
       <div className="flex gap-2">
-        <Button onClick={runIntrospect} className="flex-1">
-          <Stethoscope className="h-3.5 w-3.5" />
+        <Button variant="secondary" size="sm" onClick={runIntrospect} className="flex-1 h-8 shadow-none">
+          <Stethoscope className="size-3.5" strokeWidth={1.6} />
           Introspect
         </Button>
-        <Button variant="primary" onClick={runBenchmark} disabled={busy} className="flex-1">
-          <Activity className="h-3.5 w-3.5" />
+        <Button size="sm" onClick={runBenchmark} disabled={busy} className="flex-1 h-8 shadow-none">
+          <Activity className="size-3.5" strokeWidth={1.6} />
           {busy ? "Scoring..." : "Benchmark"}
         </Button>
       </div>
 
       {bench && (
-        <Card className="p-3 space-y-2.5">
+        <Card className="p-3 space-y-3 shadow-none">
           <div className="flex items-baseline justify-between">
-            <span className="text-[11px] text-ink-2">
-              {lang === "pt" ? "Qualidade global" : "Overall Output Score"}
+            <span className="text-[11px] text-muted-foreground">
+              {lang === "pt" ? "Qualidade global" : "Overall score"}
             </span>
-            <span className="text-[18px] font-semibold text-ink tabular-nums">
+            <span className="text-[20px] font-semibold text-foreground tabular-nums leading-none">
               {bench.qualityPercent}%
             </span>
           </div>
-          <div className="space-y-1.5">
+          <div className="space-y-2">
             {Object.entries(bench.scores).map(([k, v]) => (
-              <div key={k} className="space-y-0.5">
+              <div key={k} className="space-y-1">
                 <div className="flex justify-between text-[11px] tabular-nums">
-                  <span className="capitalize text-ink-2">{k}</span>
-                  <span className="text-ink">{v}%</span>
+                  <span className="capitalize text-muted-foreground">{k}</span>
+                  <span className="text-foreground font-medium">{v}%</span>
                 </div>
-                <div className="h-1.5 w-full rounded bg-input overflow-hidden">
-                  <div className="h-full bg-accent" style={{ width: `${Math.max(4, Math.min(100, v))}%` }} />
-                </div>
+                <Progress value={Math.max(2, Math.min(100, v))} className="h-1.5" />
               </div>
             ))}
           </div>
           {bench.recommendations.length > 0 && (
-            <div className="border-t border-border pt-2 space-y-1">
-              {bench.recommendations.map((r, i) => (
-                <div key={i} className="text-[11px] text-ink-2">
-                  • {r}
-                </div>
-              ))}
-            </div>
+            <>
+              <Separator />
+              <div className="space-y-1">
+                {bench.recommendations.map((r, i) => (
+                  <p key={i} className="text-[11px] text-muted-foreground leading-snug">
+                    · {r}
+                  </p>
+                ))}
+              </div>
+            </>
           )}
         </Card>
       )}
 
       {intro && (
-        <Card className="p-3 space-y-1.5 text-[11px] tabular-nums">
-          <div className="flex justify-between">
-            <span className="text-muted">Premiere Pro</span>
-            <span className="text-ink">{intro.appVersion}</span>
+        <Card className="p-3 space-y-2 text-[11px] tabular-nums shadow-none">
+          <div className="flex justify-between items-center">
+            <span className="text-muted-foreground">Premiere Pro</span>
+            <Badge variant="secondary" className="text-[10px]">{intro.appVersion}</Badge>
           </div>
           <div className="flex justify-between">
-            <span className="text-muted">QE DOM / Captions</span>
-            <span className="text-ink">
-              {intro.capabilities?.qeDom ? "OK" : "NO"} / {intro.capabilities?.createCaptionTrack ? "OK" : "NO"}
+            <span className="text-muted-foreground">QE DOM / captions</span>
+            <span className="text-foreground">
+              {intro.capabilities?.qeDom ? "OK" : "No"} / {intro.capabilities?.createCaptionTrack ? "OK" : "No"}
             </span>
           </div>
           <div className="flex justify-between">
-            <span className="text-muted">Installed FX (V/A)</span>
-            <span className="text-ink">
+            <span className="text-muted-foreground">Installed effects (V/A)</span>
+            <span className="text-foreground">
               {intro.capabilities?.videoEffectsInstalled} / {intro.capabilities?.audioEffectsInstalled}
             </span>
           </div>
           {intro.issues && intro.issues.length > 0 && (
-            <div className="border-t border-border pt-1.5 space-y-1 text-[#fca5a5]">
-              {intro.issues.map((is, idx) => (
-                <div key={idx}>• {is}</div>
-              ))}
-            </div>
+            <>
+              <Separator />
+              <div className="space-y-1" style={{ color: "var(--status-danger)" }}>
+                {intro.issues.map((is, idx) => (
+                  <p key={idx}>· {is}</p>
+                ))}
+              </div>
+            </>
           )}
         </Card>
       )}
 
-      {status && <div className="text-[11px] text-ink-2 tabular-nums">{status}</div>}
+      {status && <p className="text-[11px] text-muted-foreground tabular-nums">{status}</p>}
     </div>
   );
 }

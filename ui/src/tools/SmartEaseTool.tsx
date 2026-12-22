@@ -1,8 +1,13 @@
 import { useState } from "react";
 import { Spline } from "lucide-react";
-import { Button, Card, SegmentedTabs, Select, SliderRow } from "../components/ui/primitives";
-import { evalHost, type SequenceInfo } from "../lib/cep";
-import { tr, type Lang } from "../lib/i18n";
+import { SliderField } from "@/components/control-rows";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { evalHost, type SequenceInfo } from "@/lib/cep";
+import { tr, type Lang } from "@/lib/i18n";
 
 const ANIMS = [
   { id: "pop", label: "Pop" },
@@ -11,7 +16,7 @@ const ANIMS = [
   { id: "rise", label: "Rise" },
   { id: "zoom", label: "Zoom" },
   { id: "punch", label: "Punch" },
-  { id: "ease_existing", label: "Ease Keys" },
+  { id: "ease_existing", label: "Ease keys" },
 ];
 
 export function SmartEaseTool({ lang }: { lang: Lang; seq: SequenceInfo | null }) {
@@ -32,9 +37,7 @@ export function SmartEaseTool({ lang }: { lang: Lang; seq: SequenceInfo | null }
       selectedOnly: true,
     });
     setStatus(
-      res.ok
-        ? `Applied "${animation}" to ${res.appliedCount} clip(s)`
-        : res.error || "Select video clip(s) first"
+      res.ok ? `Applied "${animation}" to ${res.appliedCount} clip(s)` : res.error || "Select video clip(s) first"
     );
   }
 
@@ -44,7 +47,9 @@ export function SmartEaseTool({ lang }: { lang: Lang; seq: SequenceInfo | null }
         {ANIMS.map((a) => (
           <Button
             key={a.id}
-            variant={animation === a.id ? "primary" : "secondary"}
+            size="sm"
+            variant={animation === a.id ? "default" : "secondary"}
+            className="h-8 text-[12px] shadow-none"
             onClick={() => setAnimation(a.id)}
           >
             {a.label}
@@ -52,35 +57,36 @@ export function SmartEaseTool({ lang }: { lang: Lang; seq: SequenceInfo | null }
         ))}
       </div>
 
-      <SegmentedTabs
-        value={placement}
-        onChange={setPlacement}
-        options={[
-          { value: "in", label: "In" },
-          { value: "out", label: "Out" },
-          { value: "inout", label: "In + Out" },
-        ]}
-      />
+      <Tabs value={placement} onValueChange={(v) => setPlacement(v as typeof placement)}>
+        <TabsList className="grid w-full grid-cols-3 h-7 p-0.5">
+          <TabsTrigger value="in" className="h-6 text-[11px]">In</TabsTrigger>
+          <TabsTrigger value="out" className="h-6 text-[11px]">Out</TabsTrigger>
+          <TabsTrigger value="inout" className="h-6 text-[11px]">In + Out</TabsTrigger>
+        </TabsList>
+      </Tabs>
 
-      <Card className="p-3 space-y-2.5">
+      <Card className="p-3 space-y-3 shadow-none">
         <div className="space-y-1">
-          <label className="text-[11px] text-ink-2">Curve</label>
-          <Select value={curve} onChange={(e) => setCurve(e.target.value)}>
-            <option value="ease">Smooth Bezier</option>
-            <option value="linear">Linear</option>
-            <option value="hold">Hold</option>
+          <Label className="text-[11px] text-muted-foreground font-normal">Curve</Label>
+          <Select value={curve} onValueChange={setCurve}>
+            <SelectTrigger className="h-8 text-[12px] shadow-none"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="ease">Smooth Bezier</SelectItem>
+              <SelectItem value="linear">Linear</SelectItem>
+              <SelectItem value="hold">Hold</SelectItem>
+            </SelectContent>
           </Select>
         </div>
-        <SliderRow label="Duration" value={duration} min={0.15} max={2} step={0.05} suffix=" s" onChange={setDuration} />
-        <SliderRow label="Intensity" value={intensity} min={0.3} max={2.5} step={0.1} suffix="x" onChange={setIntensity} />
+        <SliderField label="Duration" value={duration} min={0.15} max={2} step={0.05} suffix=" s" onChange={setDuration} />
+        <SliderField label="Intensity" value={intensity} min={0.3} max={2.5} step={0.1} suffix="x" onChange={setIntensity} />
       </Card>
 
-      <Button variant="primary" className="w-full" onClick={handleApply}>
-        <Spline className="h-3.5 w-3.5" />
+      <Button className="w-full h-8 shadow-none" onClick={handleApply}>
+        <Spline className="size-3.5" strokeWidth={1.6} />
         {tr(lang, "applySelected")}
       </Button>
 
-      {status && <div className="text-[11px] text-ink-2">{status}</div>}
+      {status && <p className="text-[11px] text-muted-foreground">{status}</p>}
     </div>
   );
 }

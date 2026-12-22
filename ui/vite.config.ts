@@ -19,7 +19,6 @@ function cepClassicBundle(): Plugin {
         '<script defer src="$1"></script>'
       );
       html = html.replace(/\s+crossorigin(="[^"]*")?/gi, "");
-      // Ensure script executes after #root exists even if deferred
       if (html.includes('<script defer src="./assets/app.js"></script>')) {
         html = html.replace('<script defer src="./assets/app.js"></script>', "");
         html = html.replace("</body>", '  <script src="./assets/app.js"></script>\n</body>');
@@ -31,6 +30,11 @@ function cepClassicBundle(): Plugin {
 
 export default defineConfig({
   base: "./",
+  resolve: {
+    alias: {
+      "@": path.resolve(__dirname, "./src"),
+    },
+  },
   plugins: [react(), cepClassicBundle()],
   build: {
     outDir: path.resolve(__dirname, "../extension/client"),

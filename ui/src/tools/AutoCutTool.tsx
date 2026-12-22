@@ -1,12 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Scissors, Wand2 } from "lucide-react";
-import {
-  Button,
-  Card,
-  SegmentedTabs,
-  SliderRow,
-  SwitchRow,
-} from "../components/ui/primitives";
+import { SliderField, SwitchField } from "@/components/control-rows";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   evalHost,
   findWavEprPreset,
@@ -15,14 +13,14 @@ import {
   nodeFs,
   nodePath,
   type SequenceInfo,
-} from "../lib/cep";
+} from "@/lib/cep";
+import { tr, type Lang } from "@/lib/i18n";
 import {
   autoThresholdDb,
   computeSilences,
   parseWavWaveform,
   type WaveformData,
-} from "../lib/waveform";
-import { tr, type Lang } from "../lib/i18n";
+} from "@/lib/waveform";
 
 const PACING = [
   { id: "calm", label: "Calm", minSilence: 550, padBefore: 90, padAfter: 140 },
@@ -64,42 +62,42 @@ export function AutoCutTool({ lang, seq }: { lang: Lang; seq: SequenceInfo | nul
     const w = canvas.width;
     const h = canvas.height;
     ctx.clearRect(0, 0, w, h);
-    ctx.fillStyle = "#121215";
+    ctx.fillStyle = "#121214";
     ctx.fillRect(0, 0, w, h);
 
     if (!waveform || waveform.dbBins.length === 0) {
-      ctx.fillStyle = "#71717a";
+      ctx.fillStyle = "#9c9c9d";
       ctx.font = "11px Inter, Segoe UI, sans-serif";
       ctx.textAlign = "center";
-      ctx.fillText(lang === "pt" ? "Analise o audio para ver a waveform" : "Analyze audio to inspect waveform", w / 2, h / 2 + 4);
+      ctx.fillText(
+        lang === "pt" ? "Analise o audio para ver a waveform" : "Analyze audio to inspect waveform",
+        w / 2,
+        h / 2 + 4
+      );
       return;
     }
 
     const bins = waveform.dbBins;
     const dur = waveform.durationSec || 1;
 
-    // Silence overlays
-    ctx.fillStyle = "rgba(239, 68, 68, 0.22)";
+    ctx.fillStyle = "rgba(255, 97, 97, 0.22)";
     for (const s of silences) {
       const x0 = ((s.start - offsetSec) / dur) * w;
       const x1 = ((s.end - offsetSec) / dur) * w;
       ctx.fillRect(x0, 0, Math.max(1, x1 - x0), h);
     }
 
-    // Waveform bars
-    ctx.fillStyle = "#a1a1aa";
+    ctx.fillStyle = "#9c9c9d";
     const step = Math.max(1, bins.length / w);
     for (let x = 0; x < w; x++) {
       const idx = Math.min(bins.length - 1, Math.floor(x * step));
-      const db = bins[idx];
-      const norm = Math.max(0.02, (db + 70) / 70);
+      const norm = Math.max(0.02, (bins[idx] + 70) / 70);
       const barH = norm * (h - 8);
       ctx.fillRect(x, h - barH, 1, barH);
     }
 
-    // Threshold line
     const ty = h - ((thresholdDb + 70) / 70) * (h - 8);
-    ctx.strokeStyle = "#3b82f6";
+    ctx.strokeStyle = "#57c1ff";
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.moveTo(0, ty);
@@ -118,8 +116,7 @@ export function AutoCutTool({ lang, seq }: { lang: Lang; seq: SequenceInfo | nul
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
     const ratio = 1 - Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
-    const db = Math.round(ratio * 70 - 70);
-    setThresholdDb(Math.max(-65, Math.min(-5, db)));
+    setThresholdDb(Math.max(-65, Math.min(-5, Math.round(ratio * 70 - 70))));
   }
 
   async function handleAnalyze() {
@@ -166,31 +163,18 @@ export function AutoCutTool({ lang, seq }: { lang: Lang; seq: SequenceInfo | nul
   }
 
   async function handleCut() {
-    if (!silences.length) {
-      setStatus(lang === "pt" ? "Nenhum silencio detectado." : "No silence ranges detected.");
-      return;
-    }
+    if (!silences.length) return;
     setBusy(true);
-    setStatus(lang === "pt" ? "A aplicar cortes na timeline..." : "Cutting & ripple-deleting...");
+    setStatus(lang === "pt" ? "A aplicar cortes..." : "Cutting & ripple-deleting...");
     try {
       const planPath = nodePath.join(getTmpDir(), "x_autocut_plan.json");
-      nodeFs.writeFileSync(
-        planPath,
-        JSON.stringify({ ranges: silences, createBackup }),
-        "utf8"
-      );
+      nodeFs.writeFileSync(planPath, JSON.stringify({ ranges: silences, createBackup }), "utf8");
       const res = await evalHost("cutAndRippleRemoveRanges", { planJsonPath: planPath });
-      if (!res.ok) {
-        setStatus(res.error || "Auto cut failed");
-        return;
-      }
       setStatus(
-        `Done: ${res.rangesCount} cuts, ${res.removedClips} clips removed (new ${fmtTime(
-          res.newDuration || 0
-        )})`
+        res.ok
+          ? `${res.rangesCount} cuts, ${res.removedClips} clips removed (new ${fmtTime(res.newDuration || 0)})`
+          : res.error || "Auto cut failed"
       );
-    } catch (err) {
-      setStatus(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
     }
@@ -200,43 +184,38 @@ export function AutoCutTool({ lang, seq }: { lang: Lang; seq: SequenceInfo | nul
 
   return (
     <div className="space-y-3">
-      <SegmentedTabs
-        value={scope}
-        onChange={setScope}
-        options={[
-          { value: "sequence", label: tr(lang, "sequence") },
-          { value: "in_out", label: tr(lang, "inOut") },
-          { value: "selected", label: tr(lang, "selected") },
-        ]}
-      />
+      <Tabs value={scope} onValueChange={(v) => setScope(v as typeof scope)}>
+        <TabsList className="grid w-full grid-cols-3 h-7 p-0.5">
+          <TabsTrigger value="sequence" className="h-6 text-[11px]">{tr(lang, "sequence")}</TabsTrigger>
+          <TabsTrigger value="in_out" className="h-6 text-[11px]">{tr(lang, "inOut")}</TabsTrigger>
+          <TabsTrigger value="selected" className="h-6 text-[11px]">{tr(lang, "selected")}</TabsTrigger>
+        </TabsList>
+      </Tabs>
 
       <div className="flex items-center gap-1.5 flex-wrap">
-        <span className="text-[11px] text-muted mr-1">Tracks</span>
+        <span className="text-[11px] text-muted-foreground mr-0.5">Tracks</span>
         {Array.from({ length: audioTrackCount }).map((_, idx) => {
           const active = tracks.includes(idx);
           return (
-            <button
+            <Button
               key={idx}
-              type="button"
+              size="sm"
+              variant={active ? "default" : "outline"}
+              className="h-6 px-2 text-[11px] tabular-nums shadow-none"
               onClick={() => toggleTrack(idx)}
-              className={`h-6 px-2 rounded-[4px] border text-[11px] tabular-nums transition-colors ${
-                active
-                  ? "bg-accent/15 border-accent text-ink"
-                  : "bg-card border-border text-muted hover:text-ink-2"
-              }`}
             >
               A{idx + 1}
-            </button>
+            </Button>
           );
         })}
       </div>
 
-      <Card className="p-2 space-y-2">
+      <Card className="p-2 space-y-2 shadow-none">
         <canvas
           ref={canvasRef}
           width={340}
-          height={88}
-          className="w-full h-[88px] rounded-[4px] cursor-ns-resize border border-border"
+          height={86}
+          className="w-full h-[86px] rounded-sm cursor-ns-resize border border-border"
           onMouseDown={(e) => {
             draggingRef.current = true;
             updateThresholdFromPointer(e.clientY);
@@ -251,11 +230,11 @@ export function AutoCutTool({ lang, seq }: { lang: Lang; seq: SequenceInfo | nul
             draggingRef.current = false;
           }}
         />
-        <div className="flex items-center justify-between text-[11px] tabular-nums text-ink-2">
-          <span>
+        <div className="flex items-center justify-between">
+          <Badge variant="secondary" className="text-[10px] font-medium tabular-nums">
             {silences.length} {lang === "pt" ? "pausas" : "cuts"}
-          </span>
-          <span className="text-ink">
+          </Badge>
+          <span className="text-[11px] font-medium text-foreground tabular-nums">
             -{fmtTime(savedSec)} {lang === "pt" ? "removidos" : "trimmed"}
           </span>
         </div>
@@ -266,7 +245,8 @@ export function AutoCutTool({ lang, seq }: { lang: Lang; seq: SequenceInfo | nul
           <Button
             key={p.id}
             size="sm"
-            variant={minSilenceMs === p.minSilence ? "primary" : "secondary"}
+            variant={minSilenceMs === p.minSilence ? "default" : "secondary"}
+            className="h-7 text-[11px] shadow-none"
             onClick={() => {
               setMinSilenceMs(p.minSilence);
               setPadBeforeMs(p.padBefore);
@@ -278,66 +258,26 @@ export function AutoCutTool({ lang, seq }: { lang: Lang; seq: SequenceInfo | nul
         ))}
       </div>
 
-      <Card className="p-3 space-y-2.5">
-        <SliderRow
-          label={lang === "pt" ? "Limite de silencio" : "Threshold"}
-          value={thresholdDb}
-          min={-65}
-          max={-5}
-          suffix=" dB"
-          onChange={setThresholdDb}
-        />
-        <SliderRow
-          label={lang === "pt" ? "Silencio minimo" : "Min silence"}
-          value={minSilenceMs}
-          min={80}
-          max={1500}
-          step={20}
-          suffix=" ms"
-          onChange={setMinSilenceMs}
-        />
-        <SliderRow
-          label={lang === "pt" ? "Margem antes" : "Pad before"}
-          value={padBeforeMs}
-          min={0}
-          max={300}
-          step={5}
-          suffix=" ms"
-          onChange={setPadBeforeMs}
-        />
-        <SliderRow
-          label={lang === "pt" ? "Margem depois" : "Pad after"}
-          value={padAfterMs}
-          min={0}
-          max={300}
-          step={5}
-          suffix=" ms"
-          onChange={setPadAfterMs}
-        />
-        <SwitchRow
-          label={tr(lang, "backupFirst")}
-          checked={createBackup}
-          onChange={setCreateBackup}
-        />
+      <Card className="p-3 space-y-3 shadow-none">
+        <SliderField label={lang === "pt" ? "Limite de silencio" : "Threshold"} value={thresholdDb} min={-65} max={-5} suffix=" dB" onChange={setThresholdDb} />
+        <SliderField label={lang === "pt" ? "Silencio minimo" : "Min silence"} value={minSilenceMs} min={80} max={1500} step={20} suffix=" ms" onChange={setMinSilenceMs} />
+        <SliderField label={lang === "pt" ? "Margem antes" : "Pad before"} value={padBeforeMs} min={0} max={300} step={5} suffix=" ms" onChange={setPadBeforeMs} />
+        <SliderField label={lang === "pt" ? "Margem depois" : "Pad after"} value={padAfterMs} min={0} max={300} step={5} suffix=" ms" onChange={setPadAfterMs} />
+        <SwitchField label={tr(lang, "backupFirst")} checked={createBackup} onChange={setCreateBackup} />
       </Card>
 
       <div className="flex gap-2">
-        <Button onClick={handleAnalyze} disabled={busy} className="flex-1">
-          <Wand2 className="h-3.5 w-3.5" />
+        <Button variant="secondary" size="sm" onClick={handleAnalyze} disabled={busy} className="flex-1 h-8 shadow-none">
+          <Wand2 className="size-3.5" strokeWidth={1.6} />
           {tr(lang, "analyze")}
         </Button>
-        <Button
-          variant="primary"
-          onClick={handleCut}
-          disabled={busy || silences.length === 0}
-          className="flex-1"
-        >
-          <Scissors className="h-3.5 w-3.5" />
-          {lang === "pt" ? "Cortar" : "Cut Silences"}
+        <Button size="sm" onClick={handleCut} disabled={busy || silences.length === 0} className="flex-1 h-8 shadow-none">
+          <Scissors className="size-3.5" strokeWidth={1.6} />
+          {lang === "pt" ? "Cortar" : "Cut silences"}
         </Button>
       </div>
 
-      {status && <div className="text-[11px] text-ink-2 tabular-nums">{status}</div>}
+      {status && <p className="text-[11px] text-muted-foreground tabular-nums">{status}</p>}
     </div>
   );
 }

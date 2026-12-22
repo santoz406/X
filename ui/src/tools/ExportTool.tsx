@@ -1,8 +1,12 @@
 import { useState } from "react";
 import { Copy, Download, Save } from "lucide-react";
-import { Button, Card, Input, SegmentedTabs } from "../components/ui/primitives";
-import { evalHost, nodePath, type SequenceInfo } from "../lib/cep";
-import { tr, type Lang } from "../lib/i18n";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { evalHost, nodePath, type SequenceInfo } from "@/lib/cep";
+import { tr, type Lang } from "@/lib/i18n";
 
 export function ExportTool({ lang, seq }: { lang: Lang; seq: SequenceInfo | null }) {
   const [scope, setScope] = useState<"in_out" | "sequence">("in_out");
@@ -25,19 +29,13 @@ export function ExportTool({ lang, seq }: { lang: Lang; seq: SequenceInfo | null
       setStatus(res.error || "Could not read markers");
       return;
     }
-    const text = res.chaptersText || "";
-    setChapters(text);
-    setStatus(text ? "Chapters loaded from markers." : "No markers found on sequence.");
-  }
-
-  function copyChapters() {
-    navigator.clipboard?.writeText(chapters);
-    setStatus("Chapters copied to clipboard.");
+    setChapters(res.chaptersText || "");
+    setStatus(res.chaptersText ? "Chapters loaded." : "No markers found.");
   }
 
   async function triggerExport(useAME: boolean) {
     if (!outPath.trim() || !eprPath.trim()) {
-      setStatus("Enter both output file path (.mp4) and preset (.epr) path.");
+      setStatus("Enter both output (.mp4) and preset (.epr) paths.");
       return;
     }
     const res = await evalHost("exportSequence", {
@@ -51,61 +49,58 @@ export function ExportTool({ lang, seq }: { lang: Lang; seq: SequenceInfo | null
 
   return (
     <div className="space-y-3">
-      <Button className="w-full" onClick={backupSequence}>
-        <Save className="h-3.5 w-3.5" />
-        Duplicate Sequence Backup
+      <Button variant="secondary" size="sm" className="w-full h-8 shadow-none" onClick={backupSequence}>
+        <Save className="size-3.5" strokeWidth={1.6} />
+        Duplicate sequence backup
       </Button>
 
-      <Card className="p-3 space-y-2">
+      <Card className="p-3 space-y-2 shadow-none">
         <div className="flex items-center justify-between">
-          <span className="text-[11px] text-ink-2">YouTube Chapters</span>
+          <span className="text-[11px] text-muted-foreground">YouTube chapters</span>
           <div className="flex gap-1">
-            <Button size="sm" onClick={loadChapters}>Refresh</Button>
-            <Button size="sm" onClick={copyChapters} disabled={!chapters}>
-              <Copy className="h-3 w-3" />
+            <Button size="sm" variant="secondary" className="h-6 px-2 text-[11px] shadow-none" onClick={loadChapters}>Refresh</Button>
+            <Button
+              size="icon"
+              variant="secondary"
+              className="h-6 w-6 shadow-none"
+              disabled={!chapters}
+              onClick={() => {
+                navigator.clipboard?.writeText(chapters);
+                setStatus("Copied chapters.");
+              }}
+            >
+              <Copy className="size-3" strokeWidth={1.6} />
             </Button>
           </div>
         </div>
         {chapters && (
-          <pre className="rounded-[4px] bg-input border border-border p-2 text-[11px] text-ink tabular-nums whitespace-pre-wrap max-h-32 overflow-y-auto">
-            {chapters}
-          </pre>
+          <ScrollArea className="h-28 rounded-sm bg-background border border-border p-2">
+            <pre className="text-[11px] text-foreground tabular-nums whitespace-pre-wrap">{chapters}</pre>
+          </ScrollArea>
         )}
       </Card>
 
-      <Card className="p-3 space-y-2.5">
-        <SegmentedTabs
-          value={scope}
-          onChange={setScope}
-          options={[
-            { value: "in_out", label: tr(lang, "inOut") },
-            { value: "sequence", label: tr(lang, "sequence") },
-          ]}
-        />
-        <Input
-          value={outPath}
-          onChange={(e) => setOutPath(e.target.value)}
-          placeholder={nodePath ? "C:\\Exports\\output.mp4" : "Output .mp4 path"}
-          className="h-7 text-[11px]"
-        />
-        <Input
-          value={eprPath}
-          onChange={(e) => setEprPath(e.target.value)}
-          placeholder="Export preset (.epr) path"
-          className="h-7 text-[11px]"
-        />
+      <Card className="p-3 space-y-2.5 shadow-none">
+        <Tabs value={scope} onValueChange={(v) => setScope(v as typeof scope)}>
+          <TabsList className="grid w-full grid-cols-2 h-7 p-0.5">
+            <TabsTrigger value="in_out" className="h-6 text-[11px]">{tr(lang, "inOut")}</TabsTrigger>
+            <TabsTrigger value="sequence" className="h-6 text-[11px]">{tr(lang, "sequence")}</TabsTrigger>
+          </TabsList>
+        </Tabs>
+        <Input value={outPath} onChange={(e) => setOutPath(e.target.value)} placeholder={nodePath ? "C:\\Exports\\output.mp4" : "Output .mp4 path"} className="h-7 text-[11px] shadow-none" />
+        <Input value={eprPath} onChange={(e) => setEprPath(e.target.value)} placeholder="Export preset (.epr) path" className="h-7 text-[11px] shadow-none" />
         <div className="flex gap-2">
-          <Button variant="primary" className="flex-1" onClick={() => triggerExport(false)}>
-            <Download className="h-3.5 w-3.5" />
+          <Button size="sm" className="flex-1 h-8 shadow-none" onClick={() => triggerExport(false)}>
+            <Download className="size-3.5" strokeWidth={1.6} />
             Direct
           </Button>
-          <Button className="flex-1" onClick={() => triggerExport(true)}>
+          <Button size="sm" variant="secondary" className="flex-1 h-8 shadow-none" onClick={() => triggerExport(true)}>
             Media Encoder
           </Button>
         </div>
       </Card>
 
-      {status && <div className="text-[11px] text-ink-2">{status}</div>}
+      {status && <p className="text-[11px] text-muted-foreground">{status}</p>}
     </div>
   );
 }
